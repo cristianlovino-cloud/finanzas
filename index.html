@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.5.8
+  CL-Finanzas v1.5.9
   Cambios: Fix mesKeys hoisting (ReferenceError), cuentas mejorado — reconciliar saldo (⟳),
   historial completo con débitos rojo/créditos verde, filtro por tipo, tipografía uppercase.
 -->
@@ -68,7 +68,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.5.8</title>
+<title>CL · Finanzas v1.5.9</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
@@ -2601,7 +2601,7 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.5.8</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.5.9</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -8918,20 +8918,35 @@ function buscarGastoTarjeta(texto) {
 // "FARMACITY CORDOBA 1200" es uno solo. Así que si está, va adelante y la categoría queda
 // al costado en gris. El nombre sale de `servicio` (recurrentes) o de `nota`, que es donde
 // quedó el detalle del comercio en todo lo importado del banco.
+// `nota` guarda el renglón del banco TAL CUAL estaba el día que se importó la compra, y es
+// el mismo para toda la serie: las tres cuotas de EMBON quedaron con "EMBON ... 01/03". Si
+// se muestra crudo, el título dice 01/03 mientras la cuota real es la 2 de 3.
+// El número que vale es el de `cuotaNum`/`tipo`, que avanza con cada cuota. Acá se le saca
+// al comercio el número viejo pegado al final ("01/03", "C.03/06") para no mostrar dos
+// numeraciones que se contradicen.
 function gtComercio(g) {
-  return String((g && (g.servicio || g.nota)) || '').trim();
+  let s = String((g && (g.servicio || g.nota)) || '').trim();
+  const esSerie = !!(g && (g.cuotaNum || concilNumeroCuota(g.tipo)));
+  if (esSerie) s = s.replace(/\s*(?:C\.)?\d{1,2}\s*\/\s*\d{1,2}\s*$/, '').trim();
+  return s;
 }
 
 function gtTitulo(g) {
   return gtComercio(g) || String((g && g.tipo) || '').trim();
 }
 
-// La categoría, salvo que ya sea lo mismo que el título
+// La categoría, salvo que repita el título. Si la categoría ya empieza con el comercio
+// ("EMBON ... (cuota 2/3)"), alcanza con la parte que agrega: el número de cuota.
 function gtSecundario(g) {
   const com = gtComercio(g);
   const cat = String((g && g.tipo) || '').trim();
   if (!com) return '';
-  return com.toLowerCase() === cat.toLowerCase() ? '' : cat;
+  if (com.toLowerCase() === cat.toLowerCase()) return '';
+  if (cat.toLowerCase().startsWith(com.toLowerCase())) {
+    const resto = cat.slice(com.length).trim();
+    return resto || '';
+  }
+  return cat;
 }
 
 
