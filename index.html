@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.5.9
+  CL-Finanzas v1.6.0
+  Diseño: KPIs con banda de color, CTA con gradiente, barra inferior flotante con píldora activa,
+  montos en Bebas Neue con cifras alineadas, $0 en gris, avatares redondos, fix barra que tapaba contenido.
   Cambios: Fix mesKeys hoisting (ReferenceError), cuentas mejorado — reconciliar saldo (⟳),
   historial completo con débitos rojo/créditos verde, filtro por tipo, tipografía uppercase.
 -->
@@ -68,10 +70,10 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.5.9</title>
+<title>CL · Finanzas v1.6.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
 <!-- Firebase SDK -->
 <!-- ════════════ MODAL EDITOR IMPORTACIÓN ════════════ -->
 <div id="import-editor-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);backdrop-filter:blur(6px);z-index:600;overflow-y:auto;padding:16px 0" onclick="if(event.target===this)cerrarEditorImport()">
@@ -1143,6 +1145,66 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
   .pvr-vals{display:none} .tbl{font-size:var(--fs-sm)} .tbl th{font-size:.58rem;padding:7px 6px} .tbl td{padding:7px 6px}
 }
 @media(max-width:360px){.kg,.kg2,.kg3{grid-template-columns:1fr} .kv{font-size:var(--fs-lg)} .tipo-grid{grid-template-columns:1fr 1fr}}
+
+/* ══════════════════════════════════════════════════════
+   DISEÑO v1.6.0 — estilo tomado de la app del asado
+   (va al final para pisar las reglas anteriores sin tocarlas)
+   ══════════════════════════════════════════════════════ */
+:root{
+  --fn:'Bebas Neue','Oswald',var(--fh); /* montos grandes: condensada */
+  --r:16px;
+  --nav-h:62px;
+  --cta-grad:linear-gradient(100deg,var(--blue) 0%,var(--green) 100%);
+  --sombra:0 2px 10px rgba(0,0,0,.25);
+}
+[data-theme="light"]{ --sombra:0 2px 12px rgba(15,23,42,.07); }
+
+/* Cards y KPIs: más redondeados, sombra suave */
+.card,.kpi{border-radius:var(--r);box-shadow:var(--sombra)}
+.kpi{padding:18px 18px 16px}
+/* Banda de color arriba de cada KPI (antes 1px) */
+.kpi::after{height:4px;background:var(--kc,var(--green));
+  background:linear-gradient(90deg,var(--kc,var(--green)),color-mix(in srgb,var(--kc,var(--green)) 55%,#ffffff))}
+/* Etiquetas chicas: sin mayúsculas forzadas, se leen mejor. Los títulos (.ct) siguen en mayúscula */
+.kl{text-transform:none;letter-spacing:.02em;font-size:var(--fs-sm)}
+.field label{text-transform:none;letter-spacing:.02em;font-size:var(--fs-sm)}
+.tbl th{text-transform:none;letter-spacing:.02em}
+/* Montos grandes: tipografía condensada y cifras de ancho fijo */
+.kv{font-family:var(--fn);font-weight:400;font-size:2.1rem;letter-spacing:.01em;line-height:1;
+  font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.inv-val,.pvr-vals,.pvr-pct,.plan-val,.tbl td,#cuentas-list,.ai-preview-val.amount{font-variant-numeric:tabular-nums}
+/* $0: neutro, ni verde ni rojo (la clase la pone marcarCeros()) */
+.kv.cero,.inv-val.cero,.monto-cero{color:var(--muted) !important}
+
+/* Botón grande con gradiente */
+.btn-cta{width:100%;border:none;cursor:pointer;border-radius:var(--r);padding:17px 18px;
+  background:var(--cta-grad);color:#fff;font-family:var(--fn);font-size:1.45rem;letter-spacing:.14em;
+  line-height:1;box-shadow:0 6px 20px rgba(56,189,248,.28);transition:transform .15s,box-shadow .15s;
+  text-shadow:0 1px 2px rgba(0,0,0,.18)}
+.btn-cta:active{transform:scale(.98)}
+#tx-submit{border-radius:var(--r);padding:15px 18px;font-size:var(--fs-lg)}
+#fab-btn{background:var(--cta-grad) !important;color:#fff !important;
+  bottom:calc(var(--nav-h) + 24px + env(safe-area-inset-bottom)) !important}
+
+/* Barra inferior flotante con la pestaña activa en píldora */
+nav{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:6px;
+  border:1px solid var(--border);border-radius:26px;gap:2px;
+  box-shadow:0 8px 28px rgba(0,0,0,.35)}
+[data-theme="light"] nav{box-shadow:0 8px 28px rgba(15,23,42,.12)}
+.nb{border-radius:20px;padding:8px 2px 7px;transition:color .2s,background .2s}
+.nb.active{background:rgba(var(--accent-rgb),.14)}
+.nb.active::before{display:none}
+.nb-ico{font-size:1.2rem}
+/* Espacio para que la barra no tape la última fila (el media query de celular lo pisaba) */
+.page,.page.active{padding-bottom:calc(var(--nav-h) + 40px + env(safe-area-inset-bottom)) !important}
+.toast-wrap{bottom:calc(var(--nav-h) + 28px + env(safe-area-inset-bottom))}
+
+@media(max-width:680px){
+  .kpi{padding:15px 14px 13px}
+  .kv{font-size:1.85rem}
+  .nb{font-size:.6rem}
+}
+@media(max-width:360px){ .kv{font-size:1.6rem} }
 </style>
 </head>
 <body>
@@ -1388,6 +1450,9 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
       <div class="ks" id="ov-tasa-ahorro-sub">ing − gastos / ing</div>
     </div>
   </div>
+
+  <!-- CTA principal: cargar gasto -->
+  <button class="btn-cta" onclick="ctaCargarGasto()" style="margin-bottom:16px">＋ CARGAR GASTO</button>
 
   <!-- Calculadora de plata ociosa -->
   <div class="card" style="margin-bottom:16px">
@@ -2601,7 +2666,7 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.5.9</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.0</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3564,11 +3629,11 @@ function bancoBadge(nombre, size) {
   const b = bancoDe(nombre);
   const px = size || 30;
   const logo = getLogosBancos()[b.key];
-  const base = `width:${px}px;height:${px}px;border-radius:${Math.round(px * 0.28)}px;flex-shrink:0;`
+  const base = `width:${px}px;height:${px}px;border-radius:50%;flex-shrink:0;`
              + `display:flex;align-items:center;justify-content:center;overflow:hidden`;
   if (logo) {
     return `<div style="${base};background:#fff;border:1px solid var(--border)" title="${b.nombre}">
-      <img src="${logo}" alt="${b.nombre}" style="width:100%;height:100%;object-fit:contain">
+      <img src="${logo}" alt="${b.nombre}" style="width:100%;height:100%;object-fit:contain;padding:12%;box-sizing:border-box">
     </div>`;
   }
   return `<div style="${base};background:${b.color};color:#fff;font-family:var(--fh);font-weight:700;`
@@ -3757,7 +3822,7 @@ function go(id, btn) {
   // FAB contextual
   const fab = document.getElementById('fab-btn');
   if (fab) {
-    const fabTabs = { overview: true, flujo: true, cargar: true, tarjetas: true };
+    const fabTabs = { overview: false, flujo: true, cargar: true, tarjetas: true }; // en Resumen manda el CTA grande
     if (fabTabs[id]) {
       fab.style.display = 'flex';
       fab.title = id === 'tarjetas' ? 'Cargar gasto con tarjeta' : 'Cargar gasto';
@@ -3906,6 +3971,29 @@ function resetearBadgeTarjetas() {
   const badge = document.getElementById('badge-tarjetas');
   if (badge) badge.style.display = 'none';
 }
+
+function ctaCargarGasto() {
+  const btnCargar = Array.from(document.querySelectorAll('.nb')).find(b => b.textContent.includes('Cargar'));
+  if (btnCargar) go('cargar', btnCargar);
+  setTimeout(() => { const m = document.getElementById('tx-monto'); if (m) m.focus(); }, 150);
+}
+
+// ── $0 en gris: cualquier monto grande que valga cero no se pinta de verde ni rojo ──
+const RE_CERO = /^[+\-−]?\s*(U\$S|u\$s|US\$|\$)\s*0([.,]0+)?\s*[kKM]?$/;
+function marcarCeros() {
+  document.querySelectorAll('.kv, .inv-val').forEach(el => {
+    el.classList.toggle('cero', RE_CERO.test((el.textContent || '').trim()));
+  });
+}
+(function iniciarMarcadorCeros() {
+  let pend = false;
+  const obs = new MutationObserver(() => {
+    if (pend) return; pend = true;
+    requestAnimationFrame(() => { pend = false; marcarCeros(); });
+  });
+  const arrancar = () => { marcarCeros(); obs.observe(document.body, { childList:true, subtree:true, characterData:true }); };
+  if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
+})();
 
 function fabAccion() {
   const fab = document.getElementById('fab-btn');
@@ -7683,7 +7771,7 @@ function renderCuentas() {
       const colorMap = { banco:'var(--blue)', billetera:'var(--purple)', efectivo:'var(--green)', fci:'var(--yellow)', cripto:'var(--orange)' };
       const color = colorMap[ct.tipo] || 'var(--muted2)';
       const saldoFmt = fmtSaldo(ct.saldo, ct.moneda);
-      const saldoColor = ct.saldo >= 0 ? 'var(--green)' : 'var(--red)';
+      const saldoColor = Math.abs(ct.saldo) < 0.005 ? 'var(--muted)' : ct.saldo > 0 ? 'var(--green)' : 'var(--red)';
       const tipoOpts = [
         ['banco','BANCO'], ['billetera','BILLETERA'], ['efectivo','EFECTIVO'], ['fci','FCI / FONDO'], ['cripto','CRIPTO']
       ];
@@ -7696,7 +7784,7 @@ function renderCuentas() {
         <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="toggleCuentaAbierta(${i})">
           ${badge}
           <div style="flex:1;min-width:0">
-            <div style="font-family:var(--fh);font-weight:700;font-size:var(--fs-lg);letter-spacing:.01em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ct.nombre}</div>
+            <div style="font-family:var(--fh);font-weight:700;font-size:var(--fs-lg);letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ct.nombre}</div>
             <div style="font-size:var(--fs-xs);color:var(--muted);display:flex;align-items:center;gap:5px">
               <span style="width:6px;height:6px;border-radius:2px;background:${color};flex-shrink:0"></span>${tipoLabel} · ${ct.moneda}
             </div>
@@ -15528,7 +15616,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Init FAB — visible en Overview al arrancar
   const fabInit = document.getElementById('fab-btn');
-  if (fabInit) { fabInit.style.display = 'flex'; fabInit.dataset.ctx = 'overview'; }
+  if (fabInit) { fabInit.style.display = 'none'; fabInit.dataset.ctx = 'overview'; } // Resumen usa el CTA grande
   // Init badge tarjetas — por si hay cargas previas no vistas
   actualizarBadgeTarjetas();
 
