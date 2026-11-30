@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.0
+  CL-Finanzas v1.6.1
+  Diseño unificado en toda la app: preset tipográfico "Asado" (sans + Bebas en títulos y montos),
+  sin monoespaciada, botones principales con gradiente, inputs y botones redondeados, fix scroll lateral.
   Diseño: KPIs con banda de color, CTA con gradiente, barra inferior flotante con píldora activa,
   montos en Bebas Neue con cifras alineadas, $0 en gris, avatares redondos, fix barra que tapaba contenido.
   Cambios: Fix mesKeys hoisting (ReferenceError), cuentas mejorado — reconciliar saldo (⟳),
@@ -50,7 +52,15 @@
       // legible en cuerpos chicos — el mismo reparto que hace Santander entre Headline y Text.
       banca: { fh:"'Poppins',sans-serif", fm:"'Nunito Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif", fp:"'Nunito Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }
     };
+    // "Asado" (v1.6.1): todo el texto en la sans del sistema; títulos y montos grandes en
+    // Bebas Neue se definen por CSS (--ft / --fn), así el diseño queda parejo en toda la app.
+    FONT_PRESETS.asado = { fh:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", fm:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", fp:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" };
     window.FONT_PRESETS = FONT_PRESETS;
+    // Migración única al diseño nuevo: se aplica el preset Asado una vez; después se respeta lo que elija en Config
+    if (!localStorage.getItem('cl_diseno_v161')) {
+      localStorage.setItem('cl_font_preset', 'asado');
+      localStorage.setItem('cl_diseno_v161', '1');
+    }
     window.applyFontPreset = function(key) {
       const p = FONT_PRESETS[key] || FONT_PRESETS.original;
       document.documentElement.style.setProperty('--fh', p.fh);
@@ -70,7 +80,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.0</title>
+<title>CL · Finanzas v1.6.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -1205,6 +1215,40 @@ nav{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding
   .nb{font-size:.6rem}
 }
 @media(max-width:360px){ .kv{font-size:1.6rem} }
+
+/* ══════════════════════════════════════════════════════
+   DISEÑO v1.6.1 — unificación en toda la app
+   ══════════════════════════════════════════════════════ */
+:root{ --ft:'Bebas Neue','Oswald',var(--fh); }
+html,body{overflow-x:hidden;max-width:100%}
+body{font-variant-numeric:tabular-nums}
+
+/* Títulos de sección, logo y montos grandes: Bebas (como la app del asado) */
+.logo{font-family:var(--ft);font-weight:400;font-size:1.65rem;letter-spacing:.04em;line-height:1}
+.ct{font-family:var(--ft);font-weight:400;font-size:1.25rem;letter-spacing:.07em;color:var(--text);line-height:1.15}
+.ct span{font-family:inherit}
+/* Etiquetas chicas: mayúscula espaciada en sans, igual que las que ya venían así en la app */
+.kl,.field label{text-transform:uppercase;letter-spacing:.08em;font-size:var(--fs-xs);font-weight:600}
+
+/* Controles: mismos radios en toda la app */
+.fi,.csel-trigger,.add-row input,.plan-val{border-radius:12px}
+.btn,.add-btn,.tipo-btn,.ai-tab-btn,.mas-item,.font-preset-btn{border-radius:14px !important}
+.csel-menu{border-radius:14px}
+.tipo-btn{box-shadow:var(--sombra)}
+
+/* Botón principal: gradiente en todos lados (clase .btn-g o botones con fondo verde puesto a mano) */
+.btn-g,
+button[style*="background:var(--green)"],
+button[style*="background: var(--green)"]{
+  background:var(--cta-grad) !important;color:#fff !important;border-color:transparent !important;
+  box-shadow:0 4px 14px rgba(56,189,248,.22)}
+.btn-g:hover{background:var(--cta-grad) !important;filter:brightness(1.05)}
+/* Registrar: mismo peso visual que el CTA del Resumen */
+.btn-g.btn-full,#tx-submit,.btn-g[style*="width:100%"]{padding:15px 18px !important;font-size:var(--fs-lg) !important;font-weight:700}
+
+/* Toast: que no se salga de la pantalla (empujaba la página hacia el costado) */
+.toast{white-space:normal;max-width:calc(100vw - 32px);text-align:center;border-radius:14px}
+.toast-wrap{width:max-content;max-width:calc(100vw - 32px)}
 </style>
 </head>
 <body>
@@ -2548,6 +2592,10 @@ nav{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding
         Elegí el estilo de letra de toda la app. Se guarda en este dispositivo.
       </p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="font-preset-btn" data-preset="asado" onclick="applyFontPreset('asado')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
+          <div style="font-family:'Bebas Neue',sans-serif;font-size:1.15rem;letter-spacing:.06em">Asado</div>
+          <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:var(--fs-xs);margin-top:2px">Diseño nuevo $1.276</div>
+        </button>
         <button class="font-preset-btn" data-preset="original" onclick="applyFontPreset('original')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
           <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:var(--fs-md)">Original</div>
           <div style="font-family:'JetBrains Mono',monospace;font-size:var(--fs-xs);margin-top:2px">Syne + Mono $1.276</div>
@@ -2666,7 +2714,7 @@ nav{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.0</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.1</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3842,7 +3890,7 @@ function go(id, btn) {
   if (id === 'cuentas')   { try { migrarTransfIdHistorial(); } catch(e) { console.warn('migrarTransfIdHistorial:', e); } renderCuentas(); updateMediosDePago(); updateOverviewSaldos(); renderHistorialTransf(); }
   if (id === 'analisis')   renderAnalisis();
   if (id === 'hipotecario') renderHipotecario();
-  if (id === 'config')     { prepararAcordeonConfig(); destacarConfigSiSinSesion(); actualizarEstadoInstalacion(); const fh=document.getElementById('fb-host'); if(fh) fh.textContent=location.hostname||'(archivo local)'; renderLogosBancos(); rotarPeriodosTarjetas(); renderTarjetasCfg(); renderRecurrentesCfg(); renderNormalizadorCategorias(); renderRenombrarCategorias(); applyFontPreset(localStorage.getItem('cl_font_preset') || 'original'); populateTarjetaSelectBorrado(); }
+  if (id === 'config')     { prepararAcordeonConfig(); destacarConfigSiSinSesion(); actualizarEstadoInstalacion(); const fh=document.getElementById('fb-host'); if(fh) fh.textContent=location.hostname||'(archivo local)'; renderLogosBancos(); rotarPeriodosTarjetas(); renderTarjetasCfg(); renderRecurrentesCfg(); renderNormalizadorCategorias(); renderRenombrarCategorias(); applyFontPreset(localStorage.getItem('cl_font_preset') || 'asado'); populateTarjetaSelectBorrado(); }
   if (id === 'tarjetas')    {
     renderGastosTarjetas();
     renderOwnTarjetaSelector();
@@ -4335,7 +4383,7 @@ function setTipo(tipo, btn) {
   const submitBtn = document.getElementById('tx-submit');
   const labels = {gasto:'＋ Registrar gasto',tc:'＋ Registrar pago TC',ingreso:'＋ Registrar ingreso',inversion:'＋ Registrar inversión'};
   submitBtn.textContent = labels[tipo];
-  submitBtn.style.background = {gasto:'var(--green)',tc:'var(--orange)',ingreso:'var(--blue)',inversion:'var(--purple)'}[tipo];
+  submitBtn.style.background = {gasto:'var(--cta-grad)',tc:'var(--orange)',ingreso:'var(--blue)',inversion:'var(--purple)'}[tipo];
   // Refresh category dropdown for new tipo
   populateCatDropdown();
 }
@@ -11761,7 +11809,7 @@ function toggleAlertsBanner() {
 
 Chart.defaults.color = '#64748b';
 Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
-Chart.defaults.font.family = "'JetBrains Mono',monospace";
+Chart.defaults.font.family = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 Chart.defaults.font.size = 10;
 
 let chartEvol;
