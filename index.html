@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.1
+  CL-Finanzas v1.6.2
+  Pago anticipado de tarjeta: se registra desde cada resumen, descuenta la cuenta en el momento,
+  se imputa al mes de vencimiento y muestra consumos / pagado / pendiente.
   Diseño unificado en toda la app: preset tipográfico "Asado" (sans + Bebas en títulos y montos),
   sin monoespaciada, botones principales con gradiente, inputs y botones redondeados, fix scroll lateral.
   Diseño: KPIs con banda de color, CTA con gradiente, barra inferior flotante con píldora activa,
@@ -80,7 +82,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.1</title>
+<title>CL · Finanzas v1.6.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2714,7 +2716,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.1</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.2</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -7595,17 +7597,228 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
         </div>`;
       }).join('')}
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border2)">
-      <div>
+    <div style="display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border2)">
+      <div style="flex:1 1 100%">
         <div style="font-size:var(--fs-sm);font-weight:700">Total período: ${totalLabel}</div>
         ${totalUSD > 0 ? `<div style="font-size:var(--fs-xs);color:var(--muted)">U$S ${Number(totalUSD).toFixed(2)} sin pesificar · ARS ${fmt(totalARS)}</div>` : ''}
+        ${htmlPagosPeriodo(grupo.tarjeta.id, grupo.cierre, totalARS, totalUSD)}
       </div>
+      ${!estaConciliado ? `<button onclick="abrirPagoAnticipado('${grupo.tarjeta.id}','${grupo.cierre}')" class="btn btn-o" style="padding:6px 12px;font-size:var(--fs-sm)">💸 Pagar</button>` : ''}
       <button onclick="marcarPeriodoConciliado('${grupo.tarjeta.id}','${grupo.cierre}', ${!estaConciliado})" class="btn ${estaConciliado ? 'btn-o' : 'btn-g'}" style="padding:6px 14px;font-size:var(--fs-sm)">
         ${estaConciliado ? '↺ Reabrir' : '✓ Marcar conciliado'}
       </button>
     </div>
     </div><!-- /detalle -->
   </div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// PAGO ANTICIPADO DE TARJETA
+// La tarjeta no tiene "cuenta" propia: los consumos se agrupan por período de cierre y el
+// pago es una tx tipo 'tc' que sale de una cuenta bancaria. Para que un pago hecho ANTES
+// del vencimiento cruce con el resumen correcto:
+//   · la plata sale de la cuenta en el momento (saldo e historial con la fecha real), y
+//   · la tx se imputa al MES DE VENCIMIENTO de ese cierre (mesDePagoDeCierre), que es donde
+//     Análisis / Evolución por categoría cruzan el pago contra el desglose del resumen.
+//     Imputarla al mes real dejaba el adelanto como gasto extra en ese mes y lo volvía a
+//     contar en el mes del vencimiento (doble conteo).
+// La fuente de verdad es la propia tx (campo pagoTc): si se borra desde Flujo, el pago
+// desaparece también de la tarjeta, sin registros paralelos que se desfasen.
+// ARS y USD nunca se mezclan.
+// ══════════════════════════════════════════════════════════════════════
+function fechaImputacionPagoTc(tarjetaId, cierre, fechaReal) {
+  const mesPago = mesDePagoDeCierre(cierre, tarjetaId);
+  if (fechaReal && fechaReal.slice(0, 7) >= mesPago) return fechaReal; // ya estamos en el mes del vencimiento
+  const d = diaVtoDeTarjeta(tarjetaId) || 1;
+  return mesPago + '-' + String(d).padStart(2, '0');
+}
+
+function pagosDePeriodo(tarjetaId, cierre) {
+  const r = { ars: 0, usd: 0, lista: [] };
+  const txsAll = DB.get('txs', {});
+  Object.keys(txsAll).forEach(mes => (txsAll[mes] || []).forEach(tx => {
+    if (!tx || !tx.pagoTc || tx.pagoTc.tarjetaId !== tarjetaId || tx.pagoTc.cierre !== cierre) return;
+    const m = parseFloat(tx.monto) || 0;
+    if (tx.moneda === 'USD') r.usd += m; else r.ars += m;
+    r.lista.push({ mes, tx });
+  }));
+  r.lista.sort((a, b) => (a.tx.ts || 0) - (b.tx.ts || 0));
+  return r;
+}
+
+function fmtUsdPago(n) { return 'U$S ' + (n % 1 === 0 ? n.toLocaleString('es-AR') : Number(n).toFixed(2)); }
+
+function htmlPagosPeriodo(tarjetaId, cierre, totalARS, totalUSD) {
+  const p = pagosDePeriodo(tarjetaId, cierre);
+  if (!p.lista.length) return '';
+  const pendArs = totalARS - p.ars, pendUsd = totalUSD - p.usd;
+  const linea = (lbl, ars, usd, color) => {
+    const partes = [];
+    if (ars) partes.push(fmt(ars) + (ars < 0 ? ' a favor' : ''));
+    if (usd) partes.push(fmtUsdPago(Math.abs(usd)) + (usd < 0 ? ' a favor' : ''));
+    return `<div style="font-size:var(--fs-xs);color:${color}">${lbl}: <b>${partes.length ? partes.join(' · ') : '$0'}</b></div>`;
+  };
+  const items = p.lista.map(({ tx }) => {
+    const real = (tx.pagoTc.fechaReal || tx.fecha).split('-').reverse().join('/');
+    const monto = tx.moneda === 'USD' ? fmtUsdPago(tx.monto) : fmt(tx.monto);
+    return `<div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--muted)">
+      <span>· ${real} — ${monto} desde ${tx.medio || 'sin cuenta'}</span>
+      <button onclick="borrarPagoAnticipado(${tx.ts})" title="Borrar este pago" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:0 4px">✕</button>
+    </div>`;
+  }).join('');
+  return `<div style="margin-top:6px">
+    ${linea('Pagado', p.ars, p.usd, 'var(--green)')}
+    ${linea('Pendiente', pendArs, pendUsd, (pendArs > 0 || pendUsd > 0) ? 'var(--orange)' : 'var(--muted)')}
+    ${items}
+  </div>`;
+}
+
+let _pagoAntCtx = null; // { tarjetaId, cierre }
+
+function abrirPagoAnticipado(tarjetaId, cierre) {
+  const t = getTarjetas().find(x => x.id === tarjetaId);
+  if (!t) return;
+  _pagoAntCtx = { tarjetaId, cierre };
+
+  // Consumos del período (mismo agrupado que la pantalla de Tarjetas)
+  let cons = { ars: 0, usd: 0 };
+  try {
+    const g = agruparGastosPorPeriodo().find(x => !x.esHuerfano && x.tarjeta.id === tarjetaId && x.cierre === cierre);
+    if (g) g.gastos.forEach(x => { const m = x.monto || 0; if (x.moneda === 'USD') cons.usd += m; else cons.ars += m; });
+  } catch (e) { console.warn('pago anticipado: consumos', e); }
+  const pag = pagosDePeriodo(tarjetaId, cierre);
+  const pendArs = Math.max(0, cons.ars - pag.ars), pendUsd = Math.max(0, cons.usd - pag.usd);
+
+  let ov = document.getElementById('pago-ant-overlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'pago-ant-overlay';
+    ov.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9000;align-items:center;justify-content:center;padding:16px';
+    ov.onclick = e => { if (e.target === ov) cerrarPagoAnticipado(); };
+    document.body.appendChild(ov);
+  }
+  const cierreLbl = cierre.split('-').reverse().join('/');
+  const mesPago = mesDePagoDeCierre(cierre, tarjetaId);
+  const fila = (lbl, ars, usd, color) => `<div style="display:flex;justify-content:space-between;font-size:var(--fs-sm);padding:3px 0">
+      <span style="color:var(--muted2)">${lbl}</span>
+      <b style="color:${color}">${[ars ? fmt(ars) : '', usd ? fmtUsdPago(usd) : ''].filter(Boolean).join(' · ') || '$0'}</b></div>`;
+
+  ov.innerHTML = `
+  <div class="card" style="width:100%;max-width:420px;max-height:90vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div class="ct" style="margin-bottom:0">💸 Pago de ${t.nombre}</div>
+      <button onclick="cerrarPagoAnticipado()" style="background:none;border:none;color:var(--muted);font-size:1.1rem;cursor:pointer">✕</button>
+    </div>
+    <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px">Resumen con cierre ${cierreLbl} · vence en ${mesLabel(mesPago)}</div>
+    <div style="background:var(--s2);border-radius:12px;padding:10px 12px;margin-bottom:14px">
+      ${fila('Consumos', cons.ars, cons.usd, 'var(--text)')}
+      ${fila('Ya pagado', pag.ars, pag.usd, 'var(--green)')}
+      ${fila('Pendiente', pendArs, pendUsd, 'var(--orange)')}
+    </div>
+    <div class="field"><label>Moneda</label>
+      <select id="pa-moneda" class="fi" onchange="pagoAntCambioMoneda()">
+        <option value="ARS">ARS $</option><option value="USD">USD U$S</option>
+      </select></div>
+    <div class="field"><label>Monto</label>
+      <input type="number" id="pa-monto" class="fi" step="0.01" placeholder="0" style="text-align:right">
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button type="button" class="chip" onclick="pagoAntTotal()">Pagar todo lo pendiente</button>
+      </div></div>
+    <div class="field"><label>Sale de la cuenta</label>
+      <select id="pa-cuenta" class="fi"></select></div>
+    <div class="field"><label>Fecha en que pagaste</label>
+      <input type="date" id="pa-fecha" class="fi" value="${hoyLocal()}"></div>
+    <div style="font-size:var(--fs-xs);color:var(--muted);line-height:1.45;margin-bottom:12px">
+      La plata sale de la cuenta hoy. En Flujo y Análisis el pago cuenta en <b>${mesLabel(mesPago)}</b>, el mes del vencimiento, para cruzar con este resumen sin contarlo dos veces.
+    </div>
+    <button class="btn btn-g btn-full" onclick="guardarPagoAnticipado()">✓ Registrar pago</button>
+  </div>`;
+  ov.dataset.pendArs = pendArs; ov.dataset.pendUsd = pendUsd;
+  ov.style.display = 'flex';
+  pagoAntCambioMoneda();
+}
+
+function pagoAntCambioMoneda() {
+  const moneda = document.getElementById('pa-moneda')?.value || 'ARS';
+  const sel = document.getElementById('pa-cuenta');
+  if (!sel || !_pagoAntCtx) return;
+  const t = getTarjetas().find(x => x.id === _pagoAntCtx.tarjetaId);
+  const cuentas = getCuentas().filter(c => c.moneda === moneda);
+  const bancoTj = t ? bancoDe(t.nombre).key : null;
+  const sugerida = cuentas.find(c => bancoTj && bancoDe(c.nombre).key === bancoTj);
+  sel.innerHTML = cuentas.length
+    ? cuentas.map(c => `<option value="${c.nombre.replace(/"/g,'&quot;')}" ${sugerida && c.nombre === sugerida.nombre ? 'selected' : ''}>${c.nombre} — ${fmtSaldo(c.saldo, c.moneda)}</option>`).join('')
+    : `<option value="">— no tenés cuentas en ${moneda} —</option>`;
+}
+
+function pagoAntTotal() {
+  const ov = document.getElementById('pago-ant-overlay');
+  const moneda = document.getElementById('pa-moneda').value;
+  const v = parseFloat(moneda === 'USD' ? ov.dataset.pendUsd : ov.dataset.pendArs) || 0;
+  document.getElementById('pa-monto').value = v ? Math.round(v * 100) / 100 : '';
+}
+
+function cerrarPagoAnticipado() {
+  const ov = document.getElementById('pago-ant-overlay');
+  if (ov) ov.style.display = 'none';
+  _pagoAntCtx = null;
+}
+
+function guardarPagoAnticipado() {
+  if (!_pagoAntCtx) return;
+  const { tarjetaId, cierre } = _pagoAntCtx;
+  const t = getTarjetas().find(x => x.id === tarjetaId);
+  const monto  = parseFloat(document.getElementById('pa-monto').value);
+  const moneda = document.getElementById('pa-moneda').value;
+  const cuenta = document.getElementById('pa-cuenta').value;
+  const fechaReal = document.getElementById('pa-fecha').value || hoyLocal();
+  if (!t) return;
+  if (!monto || monto <= 0) { showToast('Ingresá el monto pagado', P.red); return; }
+  if (!cuenta) { showToast('Elegí de qué cuenta sale la plata', P.red); return; }
+
+  const fecha = fechaImputacionPagoTc(tarjetaId, cierre, fechaReal);
+  const txMes = fecha.slice(0, 7);
+  const cierreLbl = cierre.split('-').reverse().join('/');
+  const desc = `Pago ${t.nombre} (resumen ${cierreLbl})`;
+  const tx = {
+    fecha, monto, desc, cat: categoriaPresupuestoTarjeta(t), medio: cuenta,
+    notas: fecha !== fechaReal ? `Pago anticipado hecho el ${fechaReal.split('-').reverse().join('/')}` : '',
+    tipo: 'tc', moneda, ts: Date.now(),
+    pagoTc: { tarjetaId, cierre, fechaReal },
+  };
+  const txsAll = DB.get('txs', {});
+  if (!txsAll[txMes]) txsAll[txMes] = [];
+  txsAll[txMes].unshift(tx);
+  DB.set('txs', txsAll);
+  descontarDeCuenta(cuenta, monto, moneda, desc, tx.ts);
+
+  cerrarPagoAnticipado();
+  refrescarTrasPagoTc();
+  showToast(`✓ Pago registrado · cuenta en ${mesLabel(txMes)}`);
+}
+
+async function borrarPagoAnticipado(ts) {
+  if (!(await appConfirm('¿Borrar este pago? La plata vuelve a la cuenta de origen.'))) return;
+  const txsAll = DB.get('txs', {});
+  let hecho = false;
+  Object.keys(txsAll).forEach(mes => {
+    if (hecho) return;
+    const idx = (txsAll[mes] || []).findIndex(tx => tx && tx.ts === ts && tx.pagoTc);
+    if (idx === -1) return;
+    aplicarDeltaSaldoTx(txsAll[mes][idx], -1);
+    txsAll[mes].splice(idx, 1);
+    hecho = true;
+  });
+  if (!hecho) return;
+  DB.set('txs', txsAll);
+  refrescarTrasPagoTc();
+  showToast('✓ Pago borrado');
+}
+
+function refrescarTrasPagoTc() {
+  const run = fn => { try { if (typeof fn === 'function') fn(); } catch (e) { console.warn(e); } };
+  run(renderGastosTarjetas); run(renderCuentas); run(renderRecentTxs); run(renderFlujo);
+  run(updateOverview); run(renderConsola); run(updateOverviewSaldos);
 }
 
 // ── Períodos futuros: agrupados por mes de cierre, colapsados, solo total (sin desglose línea por línea) ──
@@ -10920,16 +11133,22 @@ function consolaBloqueTarjetas() {
                         : 'sin períodos configurados';
       return consolaFila(t.nombre, aviso, '⚠', 'var(--yellow)', t.nombre);
     }
-    totalArs += r.ars; totalUsd += r.usd;
+    // Si hubo pagos anticipados contra este resumen, se muestra lo PENDIENTE (consumos − pagado)
+    const pg = (typeof pagosDePeriodo === 'function') ? pagosDePeriodo(t.id, r.cierre) : { ars: 0, usd: 0, lista: [] };
+    const ars = Math.max(0, r.ars - pg.ars), usd = Math.max(0, r.usd - pg.usd);
+    totalArs += ars; totalUsd += usd;
     const montos = [];
-    if (r.ars) montos.push(fmt(r.ars));
-    if (r.usd) montos.push(fmtUsd(r.usd));
+    if (ars) montos.push(fmt(ars));
+    if (usd) montos.push(fmtUsd(usd));
     const cerrado = !!conciliados[t.id + '|' + r.cierre];
-    const sub = 'cierra ' + fechaCortaConsola(r.cierre) + (cerrado ? ' · ✓ conciliado' : '');
+    const pagadoTxt = pg.lista.length
+      ? ' · pagaste ' + [pg.ars ? fmt(pg.ars) : '', pg.usd ? fmtUsd(pg.usd) : ''].filter(Boolean).join(' · ')
+      : '';
+    const sub = 'cierra ' + fechaCortaConsola(r.cierre) + pagadoTxt + (cerrado ? ' · ✓ conciliado' : '');
     return consolaFila(t.nombre, sub, montos.length ? montos.join(' · ') : '$0',
                        montos.length ? 'var(--text)' : 'var(--muted2)', t.nombre);
   }).join('');
-  const total = consolaTotal('Total período en curso', [
+  const total = consolaTotal('Pendiente período en curso', [
     totalArs ? `<span style="color:var(--red)">${fmt(totalArs)}</span>` : '',
     totalUsd ? `<span style="color:var(--yellow)">${fmtUsd(totalUsd)}</span>` : '',
   ]);
