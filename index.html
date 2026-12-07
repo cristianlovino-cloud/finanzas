@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.3
+  CL-Finanzas v1.6.4
+  Reglas de comercio aprendidas: al fusionar una variante (ej. "YPF 4213" → Combustible) la app
+  recuerda el comercio, lo aplica al historial y a lo que se importe del banco; si un comercio
+  tuvo categorías distintas, pregunta en vez de adivinar.
   Conciliación: "Monto distinto" ya no empareja por importe solo — exige que el comercio coincida
   (evitaba pares falsos tipo Plataformas↔La Terraza que ocultaban consumos sin cargar).
   Pago anticipado de tarjeta: se registra desde cada resumen, descuenta la cuenta en el momento,
@@ -84,7 +87,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.3</title>
+<title>CL · Finanzas v1.6.4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -217,7 +220,7 @@ async function loadFromFirestore(uid) {
   const CLAVES_FALLBACK = ['txs','plans','inversiones','tc','cuentas','ct_movimientos','gastos_tarjetas',
     'tarjetas_cfg','categorias_consumo','tarjetas_conciliadas','debitos_recurrentes','inv_movimientos',
     'cl_font_preset','grupos_categorias','recurrentes_excluidos','tc_contribs_presupuesto',
-    'transf_favoritas','reasignaciones','snapshots_fci','hipo_cfg','logos_bancos'];
+    'transf_favoritas','reasignaciones','snapshots_fci','hipo_cfg','logos_bancos','reglas_comercio'];
   const keys = (typeof BACKUP_KEYS !== 'undefined' && Array.isArray(BACKUP_KEYS) && BACKUP_KEYS.length)
     ? BACKUP_KEYS.slice()
     : CLAVES_FALLBACK;
@@ -2718,7 +2721,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.3</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.4</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -2768,7 +2771,7 @@ const DB = {
 
 // ── Backup manual completo: TODAS las claves de localStorage que usa la app, independiente de Firebase ──
 const BACKUP_KEYS = ['txs','plans','inversiones','tc','cuentas','ct_movimientos','gastos_tarjetas',
-  'tarjetas_cfg','categorias_consumo','tarjetas_conciliadas','debitos_recurrentes','inv_movimientos','cl_font_preset','grupos_categorias','recurrentes_excluidos','tc_contribs_presupuesto','transf_favoritas','reasignaciones','snapshots_fci','hipo_cfg','logos_bancos'];
+  'tarjetas_cfg','categorias_consumo','tarjetas_conciliadas','debitos_recurrentes','inv_movimientos','cl_font_preset','grupos_categorias','recurrentes_excluidos','tc_contribs_presupuesto','transf_favoritas','reasignaciones','snapshots_fci','hipo_cfg','logos_bancos','reglas_comercio'];
 
 function descargarBackupCompleto() {
   try {
@@ -5090,11 +5093,28 @@ function renderNormalizadorCategorias() {
   if (!el) return;
   const variantes = detectarVariantesCategoria();
   if (variantes.length === 0) {
-    el.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--muted);padding:8px 0">✓ No hay variantes sueltas — todo está usando la lista de categorías.</div>';
+    el.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--muted);padding:8px 0">✓ No hay variantes sueltas — todo está usando la lista de categorías.</div>'
+      + htmlReglasComercio();
     return;
   }
   const categorias = getCategoriasConsumo();
-  el.innerHTML = variantes.map(v => `
+  const seguras = variantes.filter(v => { const r = categoriaPorComercio(v); return r && !r.dudosa; });
+  const bannerReglas = seguras.length ? `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--green);border-radius:12px;margin-bottom:10px">
+      <span style="flex:1;font-size:var(--fs-sm)">🧠 <b>${seguras.length}</b> variante${seguras.length > 1 ? 's' : ''} de comercios que ya categorizaste antes</span>
+      <button class="btn btn-g" style="padding:7px 14px;font-size:var(--fs-sm)" onclick="aplicarReglasDesdeNormalizador()">Aplicar</button>
+    </div>` : '';
+  // Sugerencia por fila: una categoría si el comercio es inequívoco; si tuvo varias, se pregunta
+  const sugerencia = v => {
+    const r = categoriaPorComercio(v);
+    if (!r) return '';
+    const esc = x => x.replace(/'/g, "\\'");
+    return `<div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:var(--fs-xs);color:var(--muted)">
+      ${r.dudosa ? '🤔 Este comercio lo pusiste en varias:' : '🧠 Antes lo pusiste en:'}
+      ${r.opciones.map(c => `<button onclick="fusionarVarianteCategoria('${esc(v)}','${esc(c)}')" class="chip" style="cursor:pointer;border:1px solid var(--border2);background:var(--s1);padding:3px 9px">${c}</button>`).join('')}
+    </div>`;
+  };
+  el.innerHTML = bannerReglas + variantes.map(v => `
     <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--s2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap">
       <span style="flex:1;font-size:var(--fs-sm);font-weight:600">${v}</span>
       <button onclick="aceptarCategoriaComoValida('${v.replace(/'/g,"\\'")}')" style="background:none;border:1px solid var(--green);border-radius:6px;color:var(--green);cursor:pointer;font-size:var(--fs-xs);padding:5px 10px;white-space:nowrap">✓ Ya está bien</button>
@@ -5104,7 +5124,8 @@ function renderNormalizadorCategorias() {
         ${categorias.map(c => `<option value="${c}">${c}</option>`).join('')}
         <option value="__nueva__">＋ Nueva...</option>
       </select>
-    </div>`).join('');
+      ${sugerencia(v)}
+    </div>`).join('') + htmlReglasComercio();
 }
 
 // La categoría ya está bien tal cual está (usada de forma consistente en Flujo/Gastos Tarjetas)
@@ -5213,6 +5234,7 @@ async function fusionarVarianteCategoria(variante, destino) {
     const base = match ? match[1].trim() : g.tipo;
     const sufijo = match && match[2] ? match[2] : '';
     if (base === variante) {
+      if (!g.nota) g.nota = base;   // conservar el texto del banco como comercio (lo usa la conciliación)
       g.tipo = categoriaFinal + sufijo;
       cambios++;
     }
@@ -5249,11 +5271,177 @@ async function fusionarVarianteCategoria(variante, destino) {
   });
   if (cambiosRecurrentes > 0) saveRecurrentes(recurrentes, { skipRender: true });
 
+  // Aprender: "este comercio va en esta categoría" — y aplicarlo YA a las demás variantes del
+  // mismo comercio ("YPF 4213 STA FE", "YPF 0871 ROSARIO"…) para no fusionarlas de a una.
+  let extra = 0;
+  if (aprenderReglaComercio(variante, categoriaFinal)) {
+    const r = aplicarReglasComercio({ soloClave: claveComercio(variante) });
+    extra = r.gastos + r.flujo;
+  }
+  cambios += extra;
+
   if (cambios > 0 || cambiosFlujo > 0) {
     const totalCambios = cambios + cambiosFlujo;
     showToast(`✓ ${totalCambios} gasto${totalCambios>1?'s':''} fusionado${totalCambios>1?'s':''} en "${categoriaFinal}"${cambiosFlujo>0 ? ` (${cambios} de Tarjetas + ${cambiosFlujo} de Flujo)` : ''}${cambiosRecurrentes>0 ? ' + recurrente actualizado' : ''}`);
   }
   renderNormalizadorCategorias();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// REGLAS DE COMERCIO (aprendidas al normalizar)
+// Lo importado del banco entra con el texto del resumen como categoría ("YPF 4213 STA FE"),
+// y cada estación / sucursal era una variante nueva para fusionar a mano. Ahora, al fusionar,
+// se guarda "comercio → categoría" con la palabra que identifica al comercio (ypf, coto…):
+//   · se aplica al instante a las otras variantes del mismo comercio,
+//   · se aplica al importar desde la conciliación,
+//   · si un comercio terminó en categorías distintas (ej. MERCADOLIBRE), NO se adivina:
+//     queda en el normalizador con las opciones para que elijas.
+// Solo toca variantes sueltas (nombres fuera de la lista oficial): un gasto que ya tiene
+// categoría oficial nunca se recategoriza solo.
+// Formato: { clave: { cats: { Categoria: n }, ts } }
+// ══════════════════════════════════════════════════════════════════════
+const COMERCIO_RUIDO = new Set(['merpago','mercadopago','pedidosya','dlo','dlocal','paypal','www',
+  'suc','sucursal','the','los','las','del','est','estacion']);
+
+function claveComercio(texto) {
+  const n = concilNormalizar(String(texto || '').replace(/\(\s*cuota[^)]*\)/ig, ''));
+  const toks = n.split(' ').filter(t => t.length >= 3 && !/\d/.test(t) && !COMERCIO_RUIDO.has(t) && !CONCIL_GENERICAS.has(t));
+  return toks[0] || '';
+}
+
+function getReglasComercio() { return DB.get('reglas_comercio', {}); }
+
+function aprenderReglaComercio(texto, categoria) {
+  const clave = claveComercio(texto);
+  if (!clave || !categoria) return false;
+  // No aprender de algo que ya es una categoría oficial (no es un comercio)
+  if (getCategoriasConsumo().some(c => c.toLowerCase() === String(texto).trim().toLowerCase())) return false;
+  const reglas = getReglasComercio();
+  const r = reglas[clave] || { cats: {}, ts: 0 };
+  r.cats[categoria] = (r.cats[categoria] || 0) + 1;
+  r.ts = Date.now();
+  reglas[clave] = r;
+  DB.set('reglas_comercio', reglas);
+  return true;
+}
+
+// → null | { categoria, dudosa, opciones[] }
+function categoriaPorComercio(texto) {
+  const clave = claveComercio(texto);
+  if (!clave) return null;
+  const r = getReglasComercio()[clave];
+  if (!r || !r.cats) return null;
+  const opciones = Object.entries(r.cats).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  if (!opciones.length) return null;
+  return { clave, categoria: opciones[0], dudosa: opciones.length > 1, opciones };
+}
+
+// Aplica las reglas inequívocas a las variantes sueltas (Tarjetas + Flujo + recurrentes).
+// opts.soloClave: limitar a un comercio (después de aprenderlo).
+function aplicarReglasComercio(opts = {}) {
+  const oficiales = new Set(getCategoriasConsumo().map(c => c.toLowerCase()));
+  const destinoDe = base => {
+    if (!base || oficiales.has(base.toLowerCase())) return null;
+    if (opts.soloClave && claveComercio(base) !== opts.soloClave) return null;
+    const r = categoriaPorComercio(base);
+    return (r && !r.dudosa) ? r.categoria : null;
+  };
+  let nG = 0, nF = 0;
+  const lista = getGastosTarjetas();
+  lista.forEach(g => {
+    const m = (g.tipo || '').match(/^(.*?)(\s*\(cuota\s*\d+\/\d+\))?$/i);
+    const base = m ? m[1].trim() : (g.tipo || '');
+    const dest = destinoDe(base);
+    if (!dest) return;
+    if (!g.nota) g.nota = base;          // el texto del banco queda como comercio
+    g.tipo = dest + (m && m[2] ? m[2] : '');
+    nG++;
+  });
+  if (nG) saveGastosTarjetas(lista);
+
+  const txsAll = DB.get('txs', {});
+  Object.values(txsAll).forEach(arr => (arr || []).forEach(tx => {
+    if (tx.tipo === 'ingreso' || tx.tipo === 'tc') return;
+    const dest = destinoDe((tx.cat || '').trim());
+    if (!dest) return;
+    tx.cat = dest; nF++;
+  }));
+  if (nF) DB.set('txs', txsAll);
+
+  const recs = getRecurrentes();
+  let nR = 0;
+  recs.forEach(r => {
+    const dest = destinoDe((r.categoria || r.nombre || '').trim());
+    if (dest) { r.categoria = dest; nR++; }
+  });
+  if (nR) saveRecurrentes(recs, { skipRender: true });
+  return { gastos: nG, flujo: nF, recurrentes: nR };
+}
+
+// Arranque único: aprender del historial lo que ya normalizaste antes. Un gasto con el texto del
+// banco guardado (nota) y una categoría oficial es un "comercio → categoría" ya decidido por vos.
+// Si un mismo comercio aparece en varias categorías, la regla queda como dudosa (pregunta).
+document.addEventListener('DOMContentLoaded', () => {
+  try {
+    if (localStorage.getItem('cl_reglas_bootstrap_v1')) return;
+    const oficiales = new Map(getCategoriasConsumo().map(c => [c.toLowerCase(), c]));
+    const reglas = getReglasComercio();
+    const vistos = new Set(); // una compra en cuotas cuenta una sola vez
+    let n = 0;
+    getGastosTarjetas().forEach(g => {
+      if (!g.nota) return;
+      const base = String(g.tipo || '').replace(/\s*\(cuota\s*\d+\/\d+\)\s*$/i, '').trim();
+      const cat = oficiales.get(base.toLowerCase());
+      if (!cat) return;
+      const clave = claveComercio(g.nota);
+      if (!clave) return;
+      const id = g.compraId || g.id;
+      if (vistos.has(id)) return; vistos.add(id);
+      const r = reglas[clave] || { cats: {}, ts: Date.now() };
+      r.cats[cat] = (r.cats[cat] || 0) + 1;
+      reglas[clave] = r; n++;
+    });
+    if (n) DB.set('reglas_comercio', reglas);
+    localStorage.setItem('cl_reglas_bootstrap_v1', '1');
+    console.log('Reglas de comercio: aprendidas ' + n + ' del historial');
+  } catch (e) { console.warn('bootstrap reglas comercio', e); }
+});
+
+function aplicarReglasDesdeNormalizador() {
+  const r = aplicarReglasComercio();
+  const total = r.gastos + r.flujo;
+  if (typeof renderGastosTarjetas === 'function') renderGastosTarjetas();
+  if (typeof renderFlujo === 'function') renderFlujo();
+  if (typeof renderEvolCategorias === 'function') renderEvolCategorias();
+  renderNormalizadorCategorias();
+  showToast(total ? `✓ ${total} gasto${total > 1 ? 's' : ''} categorizado${total > 1 ? 's' : ''} con reglas aprendidas` : 'Nada para aplicar');
+}
+
+function borrarReglaComercio(clave) {
+  const reglas = getReglasComercio();
+  delete reglas[clave];
+  DB.set('reglas_comercio', reglas);
+  renderNormalizadorCategorias();
+  showToast(`Regla "${clave}" borrada — la próxima vez te va a preguntar`);
+}
+
+function htmlReglasComercio() {
+  const reglas = Object.entries(getReglasComercio()).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!reglas.length) return '';
+  return `
+  <details style="margin-top:12px">
+    <summary style="cursor:pointer;font-size:var(--fs-sm);color:var(--muted2)">🧠 Comercios aprendidos (${reglas.length})</summary>
+    <div style="margin-top:8px">
+      ${reglas.map(([clave, r]) => {
+        const cats = Object.entries(r.cats || {}).sort((a, b) => b[1] - a[1]);
+        const dudosa = cats.length > 1;
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm)">
+          <span style="flex:1"><b>${clave.toUpperCase()}</b> → ${cats.map(c => c[0]).join(' / ')}${dudosa ? ' <span style="color:var(--yellow)">· pregunta</span>' : ''}</span>
+          <button onclick="borrarReglaComercio('${clave}')" style="background:none;border:none;color:var(--muted);cursor:pointer">✕</button>
+        </div>`;
+      }).join('')}
+    </div>
+  </details>`;
 }
 
 // Cada tarjeta: { id, nombre, tipoCierre: 'penultimo_jueves' | 'ultimo_jueves' | 'dia_fijo', diaFijo: 1-31 }
@@ -10193,6 +10381,8 @@ async function concilCargarFaltante(i) {
       : `"${limpio}" es la última cuota (${b.cuota.n}/${b.cuota.total}). Se carga solo esta.`;
     if (!(await appConfirm(aviso))) return;
 
+    const reglaC = categoriaPorComercio(b.desc);
+    const catAuto = (reglaC && !reglaC.dudosa) ? reglaC.categoria : null; // con dudas, queda para el normalizador
     const compraId = 'compra_' + Date.now();
     for (let n = b.cuota.n; n <= b.cuota.total; n++) {
       gastos.push({
@@ -10201,7 +10391,7 @@ async function concilCargarFaltante(i) {
         fecha: b.fecha, fechaCompra: b.fecha,
         cuotaV2: true, anclaCierre: d.actual.cierre, anclaNum: b.cuota.n,
         cierreDelPeriodo: n === b.cuota.n ? d.actual.cierre : null,
-        tipo: `${limpio} (cuota ${n}/${b.cuota.total})`,
+        tipo: `${catAuto || limpio} (cuota ${n}/${b.cuota.total})`,
         nota: b.desc,                      // el texto del banco, tal cual, como comercio
         monto, moneda: esUsd ? 'USD' : 'ARS',
         cargadoPor: quien, gastoDe: quien, ts: Date.now(),
@@ -10237,7 +10427,9 @@ async function concilCargarFaltante(i) {
     id: 'gt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
     tarjetaId: d.tarjeta.id,
     fecha: b.fecha,
-    tipo: b.desc,
+    // Comercio conocido → su categoría; desconocido o dudoso → el texto del banco (normalizador)
+    tipo: (() => { const r = categoriaPorComercio(b.desc); return (r && !r.dudosa) ? r.categoria : b.desc; })(),
+    nota: b.desc,                          // el texto del banco, tal cual, como comercio
     monto, moneda: esUsd ? 'USD' : 'ARS',
     cargadoPor: quien,
     ts: Date.now(),
