@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.5
+  CL-Finanzas v1.6.6
+  Comercios aprendidos: al fijar o borrar una regla la lista queda abierta y en el mismo lugar.
   Reglas dudosas: tocar la categoría correcta la fija y ofrece pasar el historial de ese comercio.
   Reglas de comercio aprendidas: al fusionar una variante (ej. "YPF 4213" → Combustible) la app
   recuerda el comercio, lo aplica al historial y a lo que se importe del banco; si un comercio
@@ -88,7 +89,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.5</title>
+<title>CL · Finanzas v1.6.6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2722,7 +2723,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.5</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.6</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -5444,9 +5445,11 @@ async function fijarReglaComercio(clave, categoria) {
     }
   }
   const r2 = aplicarReglasComercio({ soloClave: clave }); // variantes sueltas pendientes de ese comercio
-  if (typeof renderGastosTarjetas === 'function') renderGastosTarjetas();
-  if (typeof renderEvolCategorias === 'function') renderEvolCategorias();
-  renderNormalizadorCategorias();
+  conservarPosicion(() => {
+    if (typeof renderGastosTarjetas === 'function') renderGastosTarjetas();
+    if (typeof renderEvolCategorias === 'function') renderEvolCategorias();
+    renderNormalizadorCategorias();
+  });
   const n = movidos + r2.gastos + r2.flujo;
   showToast(`✓ ${clave.toUpperCase()} → ${categoria}${n ? ` · ${n} gasto${n > 1 ? 's' : ''} actualizado${n > 1 ? 's' : ''}` : ''}`);
 }
@@ -5455,15 +5458,27 @@ function borrarReglaComercio(clave) {
   const reglas = getReglasComercio();
   delete reglas[clave];
   DB.set('reglas_comercio', reglas);
-  renderNormalizadorCategorias();
+  conservarPosicion(() => renderNormalizadorCategorias());
   showToast(`Regla "${clave}" borrada — la próxima vez te va a preguntar`);
+}
+
+// La lista de comercios aprendidos se re-renderiza después de fijar o borrar una regla: sin esto
+// el <details> volvía a cerrarse y la pantalla saltaba, y había que reabrir y buscar de nuevo.
+let _reglasAbiertas = false;
+function conservarPosicion(fn) {
+  const y = window.scrollY;
+  _reglasAbiertas = true;
+  const r = fn();
+  const volver = () => window.scrollTo(0, y);
+  requestAnimationFrame(() => { volver(); setTimeout(volver, 60); });
+  return r;
 }
 
 function htmlReglasComercio() {
   const reglas = Object.entries(getReglasComercio()).sort((a, b) => a[0].localeCompare(b[0]));
   if (!reglas.length) return '';
   return `
-  <details style="margin-top:12px">
+  <details style="margin-top:12px" ${_reglasAbiertas ? 'open' : ''} ontoggle="_reglasAbiertas=this.open">
     <summary style="cursor:pointer;font-size:var(--fs-sm);color:var(--muted2)">🧠 Comercios aprendidos (${reglas.length})</summary>
     <div style="margin-top:8px">
       ${reglas.map(([clave, r]) => {
