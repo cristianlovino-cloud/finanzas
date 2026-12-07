@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.2
+  CL-Finanzas v1.6.3
+  Conciliación: "Monto distinto" ya no empareja por importe solo — exige que el comercio coincida
+  (evitaba pares falsos tipo Plataformas↔La Terraza que ocultaban consumos sin cargar).
   Pago anticipado de tarjeta: se registra desde cada resumen, descuenta la cuenta en el momento,
   se imputa al mes de vencimiento y muestra consumos / pagado / pendiente.
   Diseño unificado en toda la app: preset tipográfico "Asado" (sans + Bebas en títulos y montos),
@@ -82,7 +84,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.2</title>
+<title>CL · Finanzas v1.6.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2716,7 +2718,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.2</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.3</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -9904,10 +9906,22 @@ function concilCruzar(movs, meta) {
   });
 
   // Pase 4 — mismo consumo con otro importe: típico de recurrentes que aumentaron
+  // Exige que el NOMBRE coincida. Antes alcanzaba con fecha ±8 días e importe ±25%, y un
+  // gasto sin comercio (cuyo título es la categoría) se emparejaba con cualquier movimiento
+  // de monto parecido: "Plataformas $6" ↔ LA TERRAZA $8, "Seguros $45" ↔ RONNIE BURGER $47.
+  // Esos pares falsos escondían el consumo real del banco (no aparecía como sin cargar) y,
+  // con "Usar", le pisaban el importe al gasto equivocado.
+  // Nombre = comercio cargado (servicio / nota); si no hay, el título sin "(cuota x/y)", que
+  // en lo importado del banco suele ser el comercio. Una categoría genérica no matchea nada.
+  const nombreDe = g => (g.servicio || g.nota || '').trim()
+    || String(g.tipo || '').replace(/\(\s*cuota[^)]*\)/i, '').trim();
   app.forEach(a => {
     if (a.usado) return;
+    const nombre = nombreDe(a.g);
+    if (!nombre) return;
     const c = banco.filter(b => {
       if (b.usado || montoBanco(b, a.esUsd) <= 0) return false;
+      if (!concilParecido(b.desc, nombre)) return false;               // sin el mismo comercio, no es el mismo consumo
       if (!!a.cuota !== !!b.cuota) return false;                    // una cuota nunca es un gasto suelto
       if (a.cuota && b.cuota.total !== a.cuota.total) return false; // ni una cuota de otra compra
       if (!a.cuota && dias(b.fecha, a.g.fecha) > 8) return false;
