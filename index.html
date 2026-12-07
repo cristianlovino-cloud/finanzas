@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.4
+  CL-Finanzas v1.6.5
+  Reglas dudosas: tocar la categoría correcta la fija y ofrece pasar el historial de ese comercio.
   Reglas de comercio aprendidas: al fusionar una variante (ej. "YPF 4213" → Combustible) la app
   recuerda el comercio, lo aplica al historial y a lo que se importe del banco; si un comercio
   tuvo categorías distintas, pregunta en vez de adivinar.
@@ -87,7 +88,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.4</title>
+<title>CL · Finanzas v1.6.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2721,7 +2722,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.4</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.5</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -5417,6 +5418,39 @@ function aplicarReglasDesdeNormalizador() {
   showToast(total ? `✓ ${total} gasto${total > 1 ? 's' : ''} categorizado${total > 1 ? 's' : ''} con reglas aprendidas` : 'Nada para aplicar');
 }
 
+// Resolver una regla dudosa: queda una sola categoría para ese comercio. Además se ofrece pasar
+// a esa categoría los gastos YA cargados del mismo comercio que quedaron en otra, para que los
+// indicadores y la evolución por categoría queden parejos.
+async function fijarReglaComercio(clave, categoria) {
+  const reglas = getReglasComercio();
+  const r = reglas[clave];
+  if (!r) return;
+  const total = Object.values(r.cats || {}).reduce((a, b) => a + b, 0) || 1;
+  reglas[clave] = { cats: { [categoria]: total }, ts: Date.now() };
+  DB.set('reglas_comercio', reglas);
+
+  // Gastos de tarjeta de este comercio (identificado por el texto del banco) en otra categoría
+  const lista = getGastosTarjetas();
+  const partir = g => { const m = (g.tipo || '').match(/^(.*?)(\s*\(cuota\s*\d+\/\d+\))?$/i); return { base: m ? m[1].trim() : (g.tipo || ''), suf: m && m[2] ? m[2] : '' }; };
+  const otros = lista.filter(g => g.nota && claveComercio(g.nota) === clave && partir(g).base !== categoria);
+  let movidos = 0;
+  if (otros.length) {
+    const porCat = {};
+    otros.forEach(g => { const b = partir(g).base; porCat[b] = (porCat[b] || 0) + 1; });
+    const detalle = Object.entries(porCat).map(([c, n]) => `· ${n} en ${c}`).join('\n');
+    if (await appConfirm(`${clave.toUpperCase()} queda siempre en "${categoria}".\n\nHay ${otros.length} gasto${otros.length > 1 ? 's' : ''} ya cargado${otros.length > 1 ? 's' : ''} de este comercio en otra categoría:\n${detalle}\n\n¿Los paso también a "${categoria}"?`)) {
+      otros.forEach(g => { const p = partir(g); g.tipo = categoria + p.suf; movidos++; });
+      saveGastosTarjetas(lista);
+    }
+  }
+  const r2 = aplicarReglasComercio({ soloClave: clave }); // variantes sueltas pendientes de ese comercio
+  if (typeof renderGastosTarjetas === 'function') renderGastosTarjetas();
+  if (typeof renderEvolCategorias === 'function') renderEvolCategorias();
+  renderNormalizadorCategorias();
+  const n = movidos + r2.gastos + r2.flujo;
+  showToast(`✓ ${clave.toUpperCase()} → ${categoria}${n ? ` · ${n} gasto${n > 1 ? 's' : ''} actualizado${n > 1 ? 's' : ''}` : ''}`);
+}
+
 function borrarReglaComercio(clave) {
   const reglas = getReglasComercio();
   delete reglas[clave];
@@ -5435,8 +5469,15 @@ function htmlReglasComercio() {
       ${reglas.map(([clave, r]) => {
         const cats = Object.entries(r.cats || {}).sort((a, b) => b[1] - a[1]);
         const dudosa = cats.length > 1;
+        const esc = x => String(x).replace(/'/g, "\\'");
+        const destino = dudosa
+          ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px">
+               ${cats.map(c => `<button onclick="fijarReglaComercio('${clave}','${esc(c[0])}')" class="chip" style="cursor:pointer;border:1px solid var(--border2);background:var(--s1);padding:4px 10px">${c[0]} <span style="color:var(--muted)">×${c[1]}</span></button>`).join('')}
+             </div>
+             <div style="font-size:var(--fs-xs);color:var(--yellow);margin-top:4px">Tocá la que va siempre · o dejala así y te pregunta cada vez</div>`
+          : ` → ${cats.map(c => c[0]).join(' / ')}`;
         return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm)">
-          <span style="flex:1"><b>${clave.toUpperCase()}</b> → ${cats.map(c => c[0]).join(' / ')}${dudosa ? ' <span style="color:var(--yellow)">· pregunta</span>' : ''}</span>
+          <span style="flex:1"><b>${clave.toUpperCase()}</b>${destino}</span>
           <button onclick="borrarReglaComercio('${clave}')" style="background:none;border:none;color:var(--muted);cursor:pointer">✕</button>
         </div>`;
       }).join('')}
