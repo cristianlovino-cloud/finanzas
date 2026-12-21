@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.7
+  CL-Finanzas v1.6.8
+  Ventas: se reparten entre TODOS los lotes del mismo ticker y broker (FIFO, el más viejo primero),
+  con costo por nominal. Antes se descontaba solo del lote elegido y los otros quedaban vivos.
   FIX CRÍTICO: al abrir la app se BORRABAN todas las inversiones cargadas desde Cargar → Inversión
   (limpieza vieja de cleanInvTxs). El débito en la cuenta quedaba huérfano y "Sí pasó" lo recreaba
   como GASTO en Otros → gastos inflados, neto y tasa de ahorro rotos. Además "Sí pasó" no duplica.
@@ -92,7 +94,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.7</title>
+<title>CL · Finanzas v1.6.8</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2726,7 +2728,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.7</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.8</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -15179,6 +15181,22 @@ function opRemover(i) {
   opRenderLista();
 }
 
+// Lotes que toca una venta: mismo ticker y mismo broker que el lote elegido, con nominales,
+// del más viejo al más nuevo (sin fecha de entrada = más viejo). El elegido entra siempre.
+function lotesParaVenta(invs, idx) {
+  const ref = invs[idx];
+  if (!ref) return [];
+  const tk = String(ref.ticker || ref.activo || '').toUpperCase();
+  const br = String(ref.broker || '').toLowerCase();
+  return invs
+    .map((inv, i) => ({ inv, i }))
+    .filter(({ inv, i }) => i === idx || (
+      String(inv.ticker || inv.activo || '').toUpperCase() === tk &&
+      String(inv.broker || '').toLowerCase() === br &&
+      (inv.cantidad || 0) > 0))
+    .sort((a, b) => String(a.inv.fechaEntrada || '').localeCompare(String(b.inv.fechaEntrada || '')));
+}
+
 async function opEjecutar() {
   if (_opLote.length === 0) { showToast('No hay operaciones cargadas', P.red); return; }
 
@@ -15197,6 +15215,17 @@ async function opEjecutar() {
   const invs     = getInv();
   const invMovs  = DB.get('inv_movimientos', []);
   let   pnlTotal = 0;
+
+  // Ventas por encima de lo que la app tiene registrado (sumando todos los lotes)
+  for (const op of _opLote.filter(o => o.tipo === 'venta' && o.invIdx != null)) {
+    const lotes = lotesParaVenta(invs, op.invIdx);
+    const disp  = lotes.reduce((s, x) => s + (x.inv.cantidad || 0), 0);
+    if (op.cant > disp + 1e-9) {
+      const ref = invs[op.invIdx];
+      const seguir = await appConfirm(`Vendés ${op.cant} nominales de ${op.ticker}${ref && ref.broker ? ' en ' + ref.broker : ''}, pero la app tiene ${disp} entre ${lotes.length} lote${lotes.length > 1 ? 's' : ''}.\n\nSe van a cerrar todos los lotes y el P&L se calcula sobre los ${disp} registrados.\n\n¿Seguir? (Si te faltaba cargar alguna compra, cancelá y cargala primero.)`);
+      if (!seguir) return;
+    }
+  }
 
   _opLote.forEach(op => {
     const hoy        = op.fecha || hoyLocal();
@@ -15234,32 +15263,45 @@ async function opEjecutar() {
       });
 
     } else {
-      // VENTA
+      // VENTA — se reparte entre TODOS los lotes del mismo ticker en el mismo broker, del más
+      // viejo al más nuevo (FIFO). Antes solo se tocaba el lote elegido en el desplegable: con
+      // 3 lotes de MELI y una sola venta total, quedaban 2 lotes "vivos" que ya no existían.
+      // El costo vendido sale por NOMINAL (costo del lote × nominales vendidos / nominales del
+      // lote), no por valor de mercado: el valor guardado puede estar desactualizado.
+      const lotes = lotesParaVenta(invs, op.invIdx);
       const inv = invs[op.invIdx];
-      if (inv) {
-        const pct          = inv.ars > 0 ? op.monto / inv.ars : 1;
-        const costoVendido = Math.round((inv.costo || 0) * pct);
-        const ganancia     = op.monto - costoVendido;
-        pnlTotal          += ganancia;
-
-        inv.ars      = Math.max(0, (inv.ars      || 0) - op.monto);
-        inv.costo    = Math.max(0, (inv.costo    || 0) - costoVendido);
-        inv.cantidad = Math.max(0, (inv.cantidad || 0) - op.cant);
-        if (inv.moneda === 'USD') {
-          const costoVendidoUSD = Math.round((inv.usdCosto || 0) * pct * 100) / 100;
-          inv.usdValor = Math.max(0, (inv.usdValor || 0) - op.montoOriginal);
-          inv.usdCosto = Math.max(0, (inv.usdCosto || 0) - costoVendidoUSD);
-        }
-        // Venta total (cantidad llega a 0): forzar todo a 0 en vez de dejar lo que resta de
-        // restar el importe de venta — ese resto casi siempre es solo la diferencia entre el
-        // último precio "en vivo" guardado y el precio real al que se vendió, no plata real
-        // que sigue en la posición.
-        if (inv.cantidad <= 0) {
-          inv.ars = 0; inv.costo = 0;
-          if (inv.moneda === 'USD') { inv.usdValor = 0; inv.usdCosto = 0; }
-        }
-        inv.rend     = inv.costo > 0 ? (inv.ars - inv.costo) / inv.costo : 0;
-        inv.pos      = `${inv.cantidad} acciones`;
+      if (inv && lotes.length) {
+        const disp = lotes.reduce((s, x) => s + (x.inv.cantidad || 0), 0);
+        const cantEfectiva = Math.min(op.cant, disp);
+        let resto = cantEfectiva, costoVendido = 0;
+        lotes.forEach(({ inv: lote }) => {
+          if (resto <= 1e-9) return;
+          const qLote = lote.cantidad || 0;
+          if (qLote <= 0) return;
+          const q    = Math.min(resto, qLote);
+          const frac = q / qLote;
+          const cv   = (lote.costo || 0) * frac;
+          costoVendido += cv;
+          lote.costo    = Math.max(0, (lote.costo || 0) - cv);
+          lote.ars      = Math.max(0, (lote.ars   || 0) * (1 - frac));
+          lote.cantidad = Math.max(0, qLote - q);
+          if (lote.moneda === 'USD') {
+            lote.usdValor = Math.max(0, (lote.usdValor || 0) * (1 - frac));
+            lote.usdCosto = Math.max(0, (lote.usdCosto || 0) * (1 - frac));
+          }
+          if (lote.cantidad <= 1e-9) {          // lote cerrado: todo a 0
+            lote.cantidad = 0; lote.ars = 0; lote.costo = 0;
+            if (lote.moneda === 'USD') { lote.usdValor = 0; lote.usdCosto = 0; }
+          }
+          lote.rend = lote.costo > 0 ? (lote.ars - lote.costo) / lote.costo : 0;
+          lote.pos  = `${lote.cantidad} acciones`;
+          resto -= q;
+        });
+        costoVendido = Math.round(costoVendido);
+        // Si se vendió más de lo registrado, el P&L se mide sobre la parte que sí estaba cargada
+        const montoComparable = op.cant > 0 ? op.monto * (cantEfectiva / op.cant) : op.monto;
+        const ganancia = Math.round(montoComparable - costoVendido);
+        pnlTotal += ganancia;
 
         // Si se pidió "dejar en USDT", acreditar el producido de la venta como Stablecoin en
         // el mismo broker — así la plata no desaparece del portafolio, queda como saldo real
