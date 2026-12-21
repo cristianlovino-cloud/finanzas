@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.6
+  CL-Finanzas v1.6.7
+  FIX CRÍTICO: al abrir la app se BORRABAN todas las inversiones cargadas desde Cargar → Inversión
+  (limpieza vieja de cleanInvTxs). El débito en la cuenta quedaba huérfano y "Sí pasó" lo recreaba
+  como GASTO en Otros → gastos inflados, neto y tasa de ahorro rotos. Además "Sí pasó" no duplica.
   Comercios aprendidos: al fijar o borrar una regla la lista queda abierta y en el mismo lugar.
   Reglas dudosas: tocar la categoría correcta la fija y ofrece pasar el historial de ese comercio.
   Reglas de comercio aprendidas: al fusionar una variante (ej. "YPF 4213" → Combustible) la app
@@ -89,7 +92,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.6</title>
+<title>CL · Finanzas v1.6.7</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2723,7 +2726,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.6</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.7</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -9005,6 +9008,11 @@ function cuadreDeCuenta(nombre) {
   Object.keys(txsAll).forEach(mes => {
     (txsAll[mes] || []).forEach(t => {
       if ((t.medio || '').trim() !== nombre) return;
+      // Vínculo directo (movimiento.origenTs === tx.ts): empareja SIEMPRE, aunque la tx sea
+      // anterior al historial. Sin esto, una tx con fecha previa al primer movimiento dejaba su
+      // movimiento como huérfano para siempre, y cada "Sí pasó" creaba otra copia (Ago26 ×2).
+      const directo = t.ts && libres.find(x => !x.usado && x.m.origenTs === t.ts);
+      if (directo) { directo.usado = true; emparejadas++; return; }
       if (!t.ts || t.ts < desdeTs) return;                  // fuera de lo que cubre el historial
       if ((t.moneda || 'ARS') !== ct.moneda) return;
       const tipo = t.tipo === 'ingreso' ? 'ingreso' : 'gasto';
@@ -9071,7 +9079,7 @@ async function huerfanoSiPaso(ts) {
   if (!h) { showToast('No encontré ese movimiento', '#f43f5e'); return; }
   const { movs, i, m } = h;
   if (m.tipo !== 'gasto' && m.tipo !== 'ingreso') { showToast('Solo para gastos e ingresos', '#f43f5e'); return; }
-  const fecha = new Date(m.ts).toISOString().slice(0, 10);
+  const _d = new Date(m.ts); const fecha = _d.getFullYear() + "-" + String(_d.getMonth() + 1).padStart(2, "0") + "-" + String(_d.getDate()).padStart(2, "0"); // fecha LOCAL (toISOString corría la fecha de noche)
   const ok = await appConfirm(
     `Crear en Flujo la transacción que le falta a "${m.desc || m.cuenta}" (${m.tipo === 'gasto' ? '−' : '+'}${fmt(m.monto)}, ${fecha}).` +
     `\n\nEl saldo NO cambia: esa plata ya está descontada. Solo se completa el registro.`
@@ -9084,10 +9092,22 @@ async function huerfanoSiPaso(ts) {
   // El ts de la tx tiene que ser el mismo que el origenTs del movimiento para que queden
   // emparejados de forma estable, y no solo por coincidencia de monto y texto.
   const txTs = m.origenTs || m.ts;
+  // Guardia: un doble toque creaba dos tx idénticas (mismo ts) → gasto contado dos veces
+  if (Object.values(txsAll).some(arr => (arr || []).some(t => t && t.ts === txTs))) {
+    showToast('Esa transacción ya existe — no se duplicó');
+    if (typeof renderEstadoCuenta === 'function') renderEstadoCuenta();
+    return;
+  }
+  // Una salida de plata puede ser una inversión (ej. transferencia al broker): como gasto
+  // inflaría los gastos y bajaría el neto y la tasa de ahorro.
+  let tipoTx = m.tipo, catTx = normalizeCat(m.tipo === 'ingreso' ? 'Otros ingresos' : 'Otros');
+  if (m.tipo === 'gasto' && await appConfirm(`¿"${m.desc || m.cuenta}" fue una INVERSIÓN (plata que mandaste al broker, FCI, etc.)?\n\nAceptar = inversión (no cuenta como gasto)\nCancelar = gasto común`)) {
+    tipoTx = 'inversion'; catTx = 'Compra de activos';
+  }
   const tx = {
     fecha, monto: Math.abs(parseFloat(m.monto) || 0),
-    desc: m.desc || m.cuenta, cat: normalizeCat(m.tipo === 'ingreso' ? 'Otros ingresos' : 'Otros'),
-    medio: m.cuenta, tipo: m.tipo, moneda: m.moneda || 'ARS', ts: txTs,
+    desc: m.desc || m.cuenta, cat: catTx,
+    medio: m.cuenta, tipo: tipoTx, moneda: m.moneda || 'ARS', ts: txTs,
     notas: 'Creada desde el cuadre de cuenta (el movimiento ya existía)',
   };
   txsAll[mes].unshift(tx);
@@ -16113,6 +16133,7 @@ document.addEventListener('DOMContentLoaded', () => {
           // Parsear desc: "Venta XLK · 68 nom. × $6.430 · P&L: -$140.487"
           const matchV = (t.desc||'').match(/^(Venta|Compra)\s+(\w+)\s·\s([\d,.]+)\snom\.\s×\s\$([\d.,]+)/);
           if (matchV) {
+            t._migrarLegacy = true;
             const already = invMovs.some(m => m.ts === t.ts);
             if (!already) {
               invMovs.unshift({
@@ -16127,8 +16148,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
         });
-        allTxs[mes] = allTxs[mes].filter(t => t.tipo !== 'inversion');
-        changed = true;
+        // SOLO se sacan las entradas del formato viejo ("Compra XLK · 68 nom. × $…"), que
+        // pasan a inv_movimientos. Antes se borraba TODA tx tipo 'inversion': cualquier
+        // inversión cargada desde Cargar → Inversión desaparecía al reabrir la app, su débito
+        // quedaba huérfano en la cuenta y el cuadre la recreaba como gasto.
+        const antes = allTxs[mes].length;
+        allTxs[mes] = allTxs[mes].filter(t => !t._migrarLegacy);
+        if (allTxs[mes].length !== antes) changed = true;
       }
     });
     if (changed) {
