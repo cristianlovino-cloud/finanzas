@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.8
+  CL-Finanzas v1.6.9
+  Operaciones: el broker manda — el desplegable de tickers muestra solo las posiciones de ese broker,
+  cada operación del lote se puede editar (✏) y se puede cambiar el broker de todo el lote de una.
   Ventas: se reparten entre TODOS los lotes del mismo ticker y broker (FIFO, el más viejo primero),
   con costo por nominal. Antes se descontaba solo del lote elegido y los otros quedaban vivos.
   FIX CRÍTICO: al abrir la app se BORRABAN todas las inversiones cargadas desde Cargar → Inversión
@@ -94,7 +96,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.8</title>
+<title>CL · Finanzas v1.6.9</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2728,7 +2730,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.8</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.9</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -14888,13 +14890,26 @@ function closeRotarModal() {
   _opLote = [];
 }
 
+function opBrokerActual() {
+  const el = document.getElementById('op-broker');
+  if (!el) return '';
+  return el.value === '__otro__' ? (el.dataset.custom || 'Otro') : el.value;
+}
+const _mismoBroker = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 function opPopulateSelect() {
   const invs = getInv();
   const sel  = document.getElementById('op-ticker-sel');
+  // El broker manda: solo se listan las posiciones de ESE broker (antes se mezclaban todas y
+  // una venta de la cartera de Inviu podía tomar el lote de Cocos, o quedar etiquetada Cocos).
+  // Las posiciones cerradas (0 nominales y sin valor) no se listan.
+  const broker = opBrokerActual();
 
   // Agrupar por tipo de instrumento para que sea fácil encontrar lo que buscás
   const porTipo = {};
   invs.forEach((inv, i) => {
+    if (broker && !_mismoBroker(inv.broker, broker)) return;
+    if (!(inv.cantidad > 0) && !(inv.ars > 0)) return;
     const tipo = inv.tipo || 'Otros';
     if (!porTipo[tipo]) porTipo[tipo] = [];
     porTipo[tipo].push({ inv, i });
@@ -14909,11 +14924,16 @@ function opPopulateSelect() {
 
   const optgroups = tiposPresentes.map(tipo => {
     const items = porTipo[tipo].sort((a, b) => a.inv.activo.localeCompare(b.inv.activo));
-    const opts  = items.map(({inv, i}) => `<option value="${i}">${inv.activo}${inv.ars > 0 ? ' — ' + fmt(inv.ars) : ''}</option>`).join('');
+    // Si hay varios lotes del mismo ticker, la fecha de entrada los distingue
+    const opts  = items.map(({inv, i}) => {
+      const varios = items.filter(x => x.inv.activo === inv.activo).length > 1;
+      return `<option value="${i}">${inv.activo}${varios && inv.fechaEntrada ? ' · ' + inv.fechaEntrada : ''}${inv.cantidad > 0 ? ' · ' + inv.cantidad + ' nom.' : ''}${inv.ars > 0 ? ' — ' + fmt(inv.ars) : ''}</option>`;
+    }).join('');
     return `<optgroup label="${tipo}">${opts}</optgroup>`;
   }).join('');
 
-  sel.innerHTML = '<option value="">— seleccioná —</option>' + optgroups + '<option value="nuevo">＋ Nuevo ticker</option>';
+  const vacio = !optgroups ? `<option value="" disabled>(sin posiciones en ${broker})</option>` : '';
+  sel.innerHTML = `<option value="">— seleccioná (${broker || 'todos'}) —</option>` + optgroups + vacio + '<option value="nuevo">＋ Nuevo ticker</option>';
 }
 
 function opResetForm() {
@@ -14989,6 +15009,9 @@ function opTickerChange() {
   if (val !== '' && val !== 'nuevo') {
     const inv = getInv()[parseInt(val)];
     if (inv) document.getElementById('op-moneda').value = inv.moneda || 'ARS';
+    // El broker de la operación es el del lote elegido
+    const bSel = document.getElementById('op-broker');
+    if (inv && inv.broker && bSel && !_mismoBroker(opBrokerActual(), inv.broker) && [...bSel.options].some(o => o.value === inv.broker)) bSel.value = inv.broker;
     if (inv && inv.cantidad > 0) {
       const esUSD = inv.moneda === 'USD';
       const base  = esUSD ? (inv.usdValor || 0) : (inv.ars || 0);
@@ -15083,6 +15106,9 @@ async function opBrokerChange(selectEl) {
     if (otroOpt) otroOpt.remove();
     selectEl.appendChild(opt);
   }
+  opPopulateSelect();
+  document.getElementById('op-ticker-sel').value = '';
+  opTickerChange();
 }
 
 function opAgregar() {
@@ -15115,13 +15141,15 @@ function opAgregar() {
     ticker = inv.activo;
     desc   = inv.nota || '';
   }
+  // Si la operación es sobre un lote existente, su broker es el del lote (no el del desplegable)
+  const brokerFinal = (invIdx != null && getInv()[invIdx] && getInv()[invIdx].broker) ? getInv()[invIdx].broker : broker;
 
   // montoOriginal queda en la moneda elegida (ARS o USD); monto es siempre el equivalente en ARS,
   // que es lo que usan las sumas/listas existentes en el resto de la app.
   const montoOriginal = Math.round(cant * precio * 100) / 100;
   const monto = moneda === 'USD' ? Math.round(montoOriginal * TC) : montoOriginal;
   const dejarEnUsdt = tipo === 'venta' && !!document.getElementById('op-venta-usdt')?.checked;
-  _opLote.push({ tipo, ticker, desc, cant, precio, moneda, montoOriginal, monto, fecha, invIdx, esNuevo: tickerVal === 'nuevo', tipoInstrumento: tipoNuevo, broker, dejarEnUsdt });
+  _opLote.push({ tipo, ticker, desc, cant, precio, moneda, montoOriginal, monto, fecha, invIdx, esNuevo: tickerVal === 'nuevo', tipoInstrumento: tipoNuevo, broker: brokerFinal, dejarEnUsdt });
 
   opRenderLista();
   opResetForm();
@@ -15147,7 +15175,7 @@ function opRenderLista() {
   resumenWrap.style.display = 'block';
   ejecutarBtn.style.display = 'block';
 
-  listaEl.innerHTML = _opLote.map((op, i) => {
+  listaEl.innerHTML = opHtmlBrokerLote() + _opLote.map((op, i) => {
     const color = op.tipo === 'venta' ? P.red : P.green;
     const signo = op.tipo === 'venta' ? '📤' : '📥';
     const fechaLabel = op.fecha ? new Date(op.fecha + 'T12:00:00').toLocaleDateString('es-AR', {day:'2-digit',month:'2-digit'}) : '';
@@ -15161,6 +15189,7 @@ function opRenderLista() {
         <span style="color:var(--muted);font-size:var(--fs-xs)"> · ${op.cant} nom. × ${precioLabel} · ${fechaLabel}${op.esNuevo ? ' · ' + (op.tipoInstrumento || 'CEDEAR') : ''}${op.broker ? ' · ' + op.broker : ''}</span>
       </div>
       <span style="font-weight:700;color:${color};white-space:nowrap">${op.tipo === 'venta' ? '+' : '-'}${montoLabel}</span>
+      <button onclick="opEditar(${i})" title="Editar" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-md);padding:2px 5px">✏</button>
       <button onclick="opRemover(${i})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-md);padding:2px 5px">✕</button>
     </div>`;
   }).join('');
@@ -15174,6 +15203,86 @@ function opRenderLista() {
   const difEl = document.getElementById('op-total-dif');
   difEl.textContent = (dif >= 0 ? '+' : '') + fmt(dif);
   difEl.style.color = dif >= 0 ? P.green : P.red;
+}
+
+// Barra arriba de la lista: cambiar el broker de TODAS las operaciones del lote de una
+function opHtmlBrokerLote() {
+  const brokers = [...new Set(_opLote.map(o => o.broker || ''))];
+  const opts = ['Cocos','Inviu','Balanz','BBVA','BSF','Binance','BingX']
+    .concat(brokers.filter(b => b && !['Cocos','Inviu','Balanz','BBVA','BSF','Binance','BingX'].includes(b)));
+  return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:var(--fs-sm)">
+    <span style="color:var(--muted);flex:1">Broker de todo el lote${brokers.length === 1 ? ': <b>' + (brokers[0] || '—') + '</b>' : ' (mezclado)'}</span>
+    <select class="fi" style="width:auto;padding:5px 8px;font-size:var(--fs-sm)" onchange="opCambiarBrokerLote(this.value);this.value=''">
+      <option value="">Cambiar a…</option>${opts.map(b => `<option value="${b}">${b}</option>`).join('')}
+    </select>
+  </div>`;
+}
+
+// Pasa una operación a otro broker. Si apuntaba a un lote existente, busca el lote del mismo
+// ticker en el broker nuevo (el de más nominales); si no hay y es compra, queda como ticker nuevo.
+function opReasignarBroker(op, broker, invs) {
+  op.broker = broker;
+  if (op.invIdx == null) return true;
+  const actual = invs[op.invIdx];
+  if (actual && _mismoBroker(actual.broker, broker)) return true;
+  const tk = String(op.ticker).toUpperCase();
+  const cand = invs.map((inv, i) => ({ inv, i }))
+    .filter(({ inv }) => String(inv.ticker || inv.activo).toUpperCase() === tk && _mismoBroker(inv.broker, broker))
+    .sort((a, b) => (b.inv.cantidad || 0) - (a.inv.cantidad || 0));
+  if (cand.length) { op.invIdx = cand[0].i; return true; }
+  if (op.tipo === 'compra') {
+    op.invIdx = null; op.esNuevo = true; op.tipoInstrumento = (actual && actual.tipo) || 'CEDEAR';
+    op.desc = op.desc || (actual && actual.nota) || op.ticker;
+    return true;
+  }
+  return false; // venta de algo que no existe en ese broker
+}
+
+function opCambiarBrokerLote(broker) {
+  if (!broker) return;
+  const invs = getInv();
+  const sinLote = [];
+  _opLote.forEach(op => { if (!opReasignarBroker(op, broker, invs)) sinLote.push(op.ticker); });
+  // el formulario también pasa a ese broker
+  const sel = document.getElementById('op-broker');
+  if (sel && [...sel.options].some(o => o.value === broker)) { sel.value = broker; opPopulateSelect(); }
+  opRenderLista();
+  if (sinLote.length) showToast(`⚠ ${sinLote.join(', ')}: no tenés esa posición en ${broker} — revisá esas ventas`, P.red);
+  else showToast(`✓ Lote pasado a ${broker}`);
+}
+
+// Editar: la operación vuelve al formulario (y sale de la lista hasta que la agregues de nuevo)
+function opEditar(i) {
+  const op = _opLote[i];
+  if (!op) return;
+  _opLote.splice(i, 1);
+  const brokerSel = document.getElementById('op-broker');
+  if ([...brokerSel.options].some(o => o.value === op.broker)) brokerSel.value = op.broker;
+  opPopulateSelect();
+  document.getElementById('op-tipo').value = op.tipo;
+  opTipoChange();
+  const tickerSel = document.getElementById('op-ticker-sel');
+  if (op.invIdx != null && [...tickerSel.options].some(o => o.value === String(op.invIdx))) {
+    tickerSel.value = String(op.invIdx);
+  } else {
+    tickerSel.value = 'nuevo';
+    document.getElementById('op-nuevo-ticker').value = op.ticker;
+    document.getElementById('op-nuevo-desc').value = op.desc || '';
+    document.getElementById('op-nuevo-tipo').value = op.tipoInstrumento || 'CEDEAR';
+  }
+  document.getElementById('op-nuevo-wrap').style.display = tickerSel.value === 'nuevo' ? 'block' : 'none';
+  tickerSel.dispatchEvent(new Event('change'));   // que el desplegable visual muestre el ticker
+  ['op-tipo','op-broker','op-moneda','op-nuevo-tipo'].forEach(id => { const e = document.getElementById(id); if (e) e.dispatchEvent(new Event('csel-sync')); });
+  opToggleModoMonto('precio');
+  document.getElementById('op-moneda').value = op.moneda || 'ARS';
+  document.getElementById('op-cant').value = op.cant;
+  document.getElementById('op-precio').value = op.precio;
+  document.getElementById('op-fecha').value = op.fecha;
+  const usdt = document.getElementById('op-venta-usdt'); if (usdt) usdt.checked = !!op.dejarEnUsdt;
+  opCalcMonto();
+  opRenderLista();
+  document.getElementById('op-tipo').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showToast('✏ Editá y tocá "Agregar a la lista"');
 }
 
 function opRemover(i) {
