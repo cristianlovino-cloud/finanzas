@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.0
+  CL-Finanzas v1.7.1
+  Conciliación: ubica cada gasto en el MISMO resumen que muestra la pantalla de Tarjetas (antes usaba
+  la fecha cruda de las cuotas viejas y daba falsos "ya cargado en otro período").
   Conciliación: un débito automático de OTRO mes ya no se ofrece como "ya cargado" (Sancor de
   noviembre contra el Sancor de diciembre): el del banco cae en faltantes para cargarlo.
   Operaciones: el broker manda — el desplegable de tickers muestra solo las posiciones de ese broker,
@@ -98,7 +100,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.0</title>
+<title>CL · Finanzas v1.7.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2732,7 +2734,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.0</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.1</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10112,14 +10114,27 @@ function concilCruzar(movs, meta) {
   const banco = movs.filter(m => m.ars > 0 || m.usd > 0)
     .map((m, i) => ({ ...m, idx: i, k: m.ars / 1000, usdK: m.usd, usado: false }));
 
-  const app = getGastosTarjetas()
-    .filter(g => {
-      if (g.tarjetaId !== tarjetaId) return false;
-      const cierre = g.cuotaV2 ? resolverCierreCuota(tarjeta, g)
+  // Cada gasto se ubica en el MISMO resumen en que lo muestra la pantalla de Tarjetas
+  // (agruparGastosPorPeriodo). Antes, para las cuotas viejas se usaba g.fecha cruda, que suele
+  // ser una fecha estimada que no es un cierre real (la pantalla las acomoda por posición
+  // dentro de la compra): la cuota 12/12 de PAX se mostraba en el resumen de diciembre pero
+  // la conciliación la veía en "23/02/27" y pedía moverla — un falso "ya cargado en otro
+  // período". Lo que la pantalla no ubica (recurrentes futuros, cuotas esperando período)
+  // sigue con la regla anterior.
+  const cierrePorId = {};
+  try {
+    agruparGastosPorPeriodo().forEach(gr => {
+      if (gr.esHuerfano || gr.esEsperando || gr.tarjeta.id !== tarjetaId) return;
+      gr.gastos.forEach(g => { cierrePorId[g.id] = gr.cierre; });
+    });
+  } catch (e) { console.warn('concil: agrupar', e); }
+  const cierreReglaVieja = g => g.cuotaV2 ? resolverCierreCuota(tarjeta, g)
                    : (g.compraId || g.esCuotaEnCurso) ? g.fecha
                    : (g.fecha >= actual.inicio && g.fecha <= actual.cierre ? actual.cierre : null);
-      return cierre === actual.cierre;
-    })
+  const cierreDeGasto = g => (g.id in cierrePorId) ? cierrePorId[g.id] : cierreReglaVieja(g);
+
+  const app = getGastosTarjetas()
+    .filter(g => g.tarjetaId === tarjetaId && cierreDeGasto(g) === actual.cierre)
     .map(g => ({ g, m: parseFloat(g.monto) || 0, esUsd: g.moneda === 'USD', cuota: concilNumeroCuota(g.tipo), usado: false }));
 
   const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
@@ -10208,8 +10223,8 @@ function concilCruzar(movs, meta) {
   // el movimiento del banco caía en "no cargado" y al tocar Cargar se duplicaba. Acá se busca
   // en TODOS los gastos de la tarjeta antes de declarar que falta algo.
   const enApp = new Set(app.map(a => a.g.id));
-  const cierreDe = g => g.cuotaV2 ? resolverCierreCuota(tarjeta, g)
-                      : (g.compraId || g.esCuotaEnCurso) ? g.fecha
+  const cierreDe = g => (g.id in cierrePorId) ? cierrePorId[g.id]
+                      : g.cuotaV2 ? resolverCierreCuota(tarjeta, g)
                       : g.fecha;
   // Un gasto que vive en un resumen YA CONCILIADO no es candidato: ese total está cerrado y
   // moverlo de ahí lo rompería. Si el banco cobra algo parecido ahora, es un consumo nuevo.
@@ -10229,6 +10244,31 @@ function concilCruzar(movs, meta) {
     const ref = f.cierre || f.g.fechaCompra || f.g.fecha;
     return ref ? Math.abs(new Date(b.fecha) - new Date(ref)) / 86400000 : Infinity;
   };
+
+  // Pase 4b — movimientos del resumen ANTERIOR que trae el archivo (el "Detalle" arranca antes
+  // del inicio del período). Si el gasto ya está cargado en ESE resumen —aunque esté
+  // conciliado y cerrado— está todo bien: no es para mover ni para cargar de nuevo.
+  const enSuResumen = [];
+  const todosTarjeta = getGastosTarjetas().filter(g => g.tarjetaId === tarjetaId && !enApp.has(g.id));
+  const usadosSu = new Set();
+  banco.forEach(b => {
+    if (b.usado || b.cuota) return;
+    if (b.fecha >= actual.inicio && b.fecha <= actual.cierre) return;
+    const per = periodoDeGasto(tarjeta, b.fecha);
+    if (!per) return;
+    const g = todosTarjeta.find(g => {
+      if (usadosSu.has(g.id) || cierreDe(g) !== per) return false;
+      const esUsd = g.moneda === 'USD';
+      if (esUsd !== (b.usdK > 0 && b.ars === 0)) return false;
+      const comercio = (g.servicio || g.nota || '').trim();
+      const texto = comercio ? concilParecido(b.desc, comercio) : false;
+      const monto = Math.abs(montoBanco(b, esUsd) - (parseFloat(g.monto) || 0)) <= 1.5;
+      return (texto && (monto || g.recurrenteId)) || (monto && Math.abs(new Date(b.fecha) - new Date(g.fecha)) / 86400000 <= 3);
+    });
+    if (!g) return;
+    usadosSu.add(g.id); b.usado = true;
+    enSuResumen.push({ a: { g, cierre: per }, b });
+  });
 
   const yaCargadas = [];
   banco.forEach(b => {
@@ -10284,13 +10324,27 @@ function concilCruzar(movs, meta) {
     yaCargadas.push({ a: cand[0], b });
   });
 
+  // El archivo del banco trae también movimientos del resumen ANTERIOR (el "Detalle" arranca
+  // antes del inicio del período). Si el movimiento es de otro resumen y el gasto ya está
+  // cargado justo en ESE resumen, está todo bien: no es para mover. Antes se ofrecía "Mover a
+  // este resumen" (ej. Sancor del 09/11 contra el Sancor del 09/11), y moverlo vaciaba el
+  // resumen anterior. Las cuotas no entran acá: su fecha en el banco es la de la compra.
+  for (let i = yaCargadas.length - 1; i >= 0; i--) {
+    const y = yaCargadas[i];
+    if (y.b.cuota) continue;
+    const fueraDelActual = y.b.fecha < actual.inicio || y.b.fecha > actual.cierre;
+    if (fueraDelActual && y.a.cierre && periodoDeGasto(tarjeta, y.b.fecha) === y.a.cierre) {
+      enSuResumen.push(y); yaCargadas.splice(i, 1);
+    }
+  }
+
   const faltan = banco.filter(b => !b.usado);
   const sobran = app.filter(a => !a.usado);
 
   const totalBancoArs = banco.reduce((s, b) => s + b.k, 0);
   const totalAppArs   = app.reduce((s, a) => s + (a.esUsd ? 0 : a.m), 0);
 
-  _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, faltan, sobran, meta, totalBancoArs, totalAppArs };
+  _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, meta, totalBancoArs, totalAppArs };
   concilRenderResultado();
 }
 
@@ -10342,6 +10396,7 @@ function concilRenderResultado() {
     </div>
 
     ${d.coinciden.length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:10px">✓ ${d.coinciden.length} movimientos coinciden</div>` : ''}
+    ${(d.enSuResumen || []).length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:4px">✓ ${d.enSuResumen.length} del archivo son del resumen anterior y ya están cargados ahí (${d.enSuResumen.map(y => y.a.g.servicio || y.a.g.nota || y.a.g.tipo).slice(0, 4).join(', ')}${d.enSuResumen.length > 4 ? '…' : ''})</div>` : ''}
 
     ${d.faltan.length ? `
       <div style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 10px;background:var(--s2);border-radius:8px">
