@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.6.9
+  CL-Finanzas v1.7.0
+  Conciliación: un débito automático de OTRO mes ya no se ofrece como "ya cargado" (Sancor de
+  noviembre contra el Sancor de diciembre): el del banco cae en faltantes para cargarlo.
   Operaciones: el broker manda — el desplegable de tickers muestra solo las posiciones de ese broker,
   cada operación del lote se puede editar (✏) y se puede cambiar el broker de todo el lote de una.
   Ventas: se reparten entre TODOS los lotes del mismo ticker y broker (FIFO, el más viejo primero),
@@ -96,7 +98,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.6.9</title>
+<title>CL · Finanzas v1.7.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
@@ -2730,7 +2732,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.6.9</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.0</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10252,8 +10254,15 @@ function concilCruzar(movs, meta) {
         return mismoMonto;
       }
       if (distDias(b, f) > DIAS_MAX_SUELTO) return false;
-      // Un recurrente se reconoce por el nombre aunque le hayan cambiado el precio
-      if (f.g.recurrenteId && mismoTexto) return true;
+      // Un recurrente se cobra todos los meses: el de OTRO mes no es "el mismo cargado en otro
+      // período", es el débito anterior. Con 70 días de ventana, el Sancor del 09/11 se ofrecía
+      // para el Sancor de diciembre (y Qualia/CGS de hace 2-3 meses): moverlo vaciaba el resumen
+      // anterior y el de este mes nunca se cargaba. Tope: ±20 días contra la fecha del débito.
+      if (f.g.recurrenteId) {
+        const dRec = f.g.fecha ? Math.abs(new Date(b.fecha) - new Date(f.g.fecha)) / 86400000 : Infinity;
+        if (dRec > 20) return false;
+        if (mismoTexto) return true;
+      }
       return mismoMonto && mismoTexto;
     });
     if (!cand.length) return;
