@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.3
+  CL-Finanzas v1.7.4
+  Conciliación: detecta archivos bajados DESPUÉS del cierre (van contra el resumen nuevo), deja elegir
+  el resumen a mano y avisa cuando el archivo no trae el resumen completo.
+  --- v1.7.3 ---
   Bonificaciones: siempre se escriben en positivo (también al editar) y la conciliación las lee del
   archivo del banco ("BONIF. CONSUMO <comercio>"), con carga de todas juntas. Los pagos se siguen ignorando.
   --- v1.7.2 ---
@@ -122,7 +125,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.3</title>
+<title>CL · Finanzas v1.7.4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2793,7 +2796,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.3</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.4</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10222,8 +10225,23 @@ function concilPeriodoDelArchivo(tarjeta, movs, meta) {
   if (!mejor || !mejor.n) return null;
 
   // Empate o cobertura pobre: el archivo no encaja limpio en ningún resumen cargado.
+  // Un resumen no puede traer compras posteriores a su cierre. Si el archivo las trae y además
+  // cubre menos de la mitad de lo cargado en el resumen con más coincidencias, es el detalle
+  // bajado DESPUÉS del cierre: corresponde al resumen siguiente, el de los últimos movimientos.
+  // Las cuotas no opinan: su fecha es la de la compra original.
+  const sueltos = movs.filter(m => m.fecha && !m.cuota && (m.ars > 0 || m.usd > 0)).map(m => m.fecha).sort();
+  const ultima = sueltos[sueltos.length - 1];
+  if (ultima && ultima > mejor.p.cierre) {
+    const sig = pers.find(p => ultima >= p.inicio && ultima <= p.cierre);
+    const enArchivo = sueltos.filter(f => f >= mejor.p.inicio && f <= mejor.p.cierre).length;
+    const enApp = getGastosTarjetas().filter(g => g.tarjetaId === tarjeta.id && !g.compraId && !g.esCuotaEnCurso
+      && (parseFloat(g.monto) || 0) > 0 && g.fecha >= mejor.p.inicio && g.fecha <= mejor.p.cierre).length;
+    if (sig && enArchivo < enApp * 0.5) {
+      mejor = { post: true, p: sig, n: fechas.filter(f => f >= sig.inicio && f <= sig.cierre).length };
+    }
+  }
   const cobertura = mejor.n / fechas.length;
-  return { periodo: mejor.p, contenidos: mejor.n, total: fechas.length, cobertura };
+  return { posterior: !!mejor.post, periodo: mejor.p, contenidos: mejor.n, total: fechas.length, cobertura };
 }
 
 // ── Bonificaciones del banco ──
@@ -10376,13 +10394,30 @@ async function concilCorregirBonif(i) {
   showToast('✓ Listo, ahora resta');
 }
 
-function concilCruzar(movs, meta) {
+let _concilArchivo = null; // último archivo leído, para volver a cruzarlo contra otro resumen
+function concilElegirResumen(cierre) {
+  const x = _concilArchivo;
+  if (!x) return;
+  const sel = document.getElementById('concil-tarjeta');
+  sel.value = x.tarjetaId;
+  concilCruzar(x.movs, x.meta, cierre);
+}
+
+function concilCruzar(movs, meta, cierreManual) {
   const tarjetaId = document.getElementById('concil-tarjeta').value;
   const tarjeta = getTarjetas().find(t => t.id === tarjetaId);
   const cont = document.getElementById('concil-resultado');
   if (!tarjeta) { cont.innerHTML = '<div style="color:var(--red)">Elegí una tarjeta.</div>'; return; }
 
-  const elegido = concilPeriodoDelArchivo(tarjeta, movs, meta);
+  _concilArchivo = { movs, meta, tarjetaId };
+  let elegido = concilPeriodoDelArchivo(tarjeta, movs, meta);
+  if (cierreManual) {
+    const p = periodosOrdenados(tarjeta).find(p => p.inicio && p.cierre === cierreManual);
+    if (p) {
+      const n = movs.filter(m => m.fecha >= p.inicio && m.fecha <= p.cierre).length;
+      elegido = { periodo: p, contenidos: n, total: movs.length, cobertura: movs.length ? n / movs.length : 0, manual: true };
+    }
+  }
   const enCurso = ventanaPeriodos(tarjeta).actual;
   const actual = (elegido && elegido.periodo) || enCurso;
   if (!actual || !actual.inicio || !actual.cierre) { cont.innerHTML = '<div style="color:var(--red);font-size:var(--fs-sm)">Esa tarjeta no tiene un período en curso configurado, y el archivo no cae dentro de ninguno de los resúmenes ya cargados.</div>'; return; }
@@ -10624,7 +10659,8 @@ function concilCruzar(movs, meta) {
   const faltan = banco.filter(b => !b.usado);
   const sobran = app.filter(a => !a.usado);
 
-  const totalBancoArs = banco.reduce((s, b) => s + b.k, 0) + bonif.totalBancoArs;
+  const totalBancoArs = banco.reduce((s, b) => s + b.k, 0) + bonif.totalBancoArs
+    - enSuResumen.reduce((s, y) => s + y.b.k, 0); // lo que ya está en otro resumen no es diferencia de este
   const totalAppArs   = app.reduce((s, a) => s + (a.esUsd ? 0 : a.m), 0);
 
   _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, bonif, meta, totalBancoArs, totalAppArs };
@@ -10638,21 +10674,30 @@ function concilRenderResultado() {
   const gap = d.totalBancoArs - d.totalAppArs;
   const pct = d.totalBancoArs ? (gap / d.totalBancoArs * 100) : 0;
 
-  // Aviso si el archivo parece de otro período: conciliar contra el resumen equivocado
-  // es la forma más fácil de "arreglar" un total rompiendo otro.
-  let avisoPeriodo = '';
+  // Contra qué resumen se cruza: se detecta solo, pero siempre se puede cambiar.
   const pi = d.periodoInfo;
-  if (pi && !pi.esElEnCurso) {
-    // Caso normal: subís el resumen que te llegó, que es el que ya cerró. Antes esto
-    // disparaba una advertencia de "revisá la tarjeta" que no correspondía.
-    avisoPeriodo = `<div style="background:rgba(34,211,160,.1);border:1px solid rgba(34,211,160,.3);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:var(--fs-xs);color:var(--green)">
-      ✓ Conciliando contra el resumen <b>${d.actual.inicio} → ${d.actual.cierre}</b>, que es donde caen ${pi.contenidos} de los ${pi.total} consumos del archivo.</div>`;
-  } else if (pi && pi.cobertura < 0.8) {
-    avisoPeriodo = `<div style="background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:var(--fs-xs);color:var(--yellow)">
-      ⚠ Solo ${pi.contenidos} de ${pi.total} consumos del archivo caen en el período ${d.actual.inicio} → ${d.actual.cierre}. Puede ser de otra tarjeta, o faltar cargar ese resumen en Config.</div>`;
-  } else if (!pi) {
-    avisoPeriodo = `<div style="background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:var(--fs-xs);color:var(--yellow)">
-      ⚠ Ningún consumo del archivo cae dentro de un período cargado de ${d.tarjeta.nombre}. Se concilia contra el período en curso; revisá que sea la tarjeta correcta.</div>`;
+  const dma = f => f.split('-').reverse().map((x, i) => i === 2 ? x.slice(2) : x).join('/');
+  const hoyC = hoyLocal();
+  const opciones = periodosOrdenados(d.tarjeta).filter(p => p.inicio && p.cierre && (p.inicio <= hoyC || p.cierre === d.actual.cierre)).slice(-6).reverse();
+  if (!opciones.some(p => p.cierre === d.actual.cierre)) opciones.push(d.actual);
+  const caja = (rgb, color, html) => `<div style="background:rgba(${rgb},.1);border:1px solid rgba(${rgb},.35);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:var(--fs-sm);line-height:1.45;color:${color}">${html}</div>`;
+  let avisoPeriodo = `
+    <div class="field" style="margin-bottom:10px"><label>Resumen</label>
+      <select id="concil-resumen" class="fi" onchange="concilElegirResumen(this.value)">
+        ${opciones.map(p => `<option value="${p.cierre}" ${p.cierre === d.actual.cierre ? 'selected' : ''}>${dma(p.inicio)} al ${dma(p.cierre)}${p.cierre < hoyC ? ' · cerrado' : ' · en curso'}</option>`).join('')}
+      </select>
+    </div>`;
+  const detalle = pi ? `${pi.contenidos} de los ${pi.total} movimientos del archivo tienen fecha de este resumen.` : 'Ningún movimiento del archivo cae en un resumen cargado de esta tarjeta.';
+  // Un resumen cerrado tiene que estar entero en el archivo. Si trae menos de la mitad de lo
+  // cargado, la diferencia no es un error de carga: es que se bajó otro archivo.
+  if (d.actual.cierre < hoyC && d.totalAppArs > 0 && d.totalBancoArs < d.totalAppArs * 0.5) {
+    avisoPeriodo += caja('251,191,36', 'var(--text)', `<b>Este archivo no trae el resumen completo.</b> Suma ${fmt(d.totalBancoArs)} y en la app hay ${fmt(d.totalAppArs)}. Para conciliar el que cerró el ${dma(d.actual.cierre)}, bajá del banco el detalle de ese resumen; no muevas ni borres nada con este.`);
+  } else if (pi && pi.posterior) {
+    avisoPeriodo += caja('56,189,248', 'var(--text)', 'El archivo trae compras posteriores al último cierre y solo una parte del resumen cerrado, así que lo cruzo con el resumen <b>en curso</b>. Para conciliar el cerrado, bajá del banco el detalle de ese resumen.');
+  } else if (!pi || pi.cobertura < 0.5) {
+    avisoPeriodo += caja('251,191,36', 'var(--text)', `${detalle} Revisá que la tarjeta y el resumen sean los correctos.`);
+  } else {
+    avisoPeriodo += `<div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px">${detalle}</div>`;
   }
 
   const bloque = (titulo, color, items, render) => items.length === 0 ? '' : `
@@ -10713,13 +10758,14 @@ function concilRenderResultado() {
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:0">
           <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.desc}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${b.fecha}${
+          <div style="font-size:var(--fs-xs);color:var(--muted)">${b.fecha.split('-').reverse().slice(0, 2).join('/')}${
+            !b.cuota && (b.fecha < d.actual.inicio || b.fecha > d.actual.cierre) ? ' · <span style="color:var(--orange)">por fecha va a otro resumen</span>' : ''}${
             b.cuota ? ` · <span style="color:var(--blue)">cuota ${b.cuota.n}/${b.cuota.total}${
               b.cuota.total > b.cuota.n ? ` — se crean también las ${b.cuota.total - b.cuota.n} que faltan` : ' — última'}</span>` : ''
           }</div>
         </div>
         <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + b.usdK.toFixed(2) : fmt(b.k)}</div>
-        <select id="concil-quien-${d.faltan.indexOf(b)}" class="fi" style="width:74px;flex-shrink:0;padding:3px 6px;font-size:var(--fs-xs)">
+        <select id="concil-quien-${d.faltan.indexOf(b)}" class="fi" style="width:98px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
           ${['Cris','Lara','Emma'].map(q => `<option value="${q}" ${q === _concilQuienDefault ? 'selected' : ''}>${q}</option>`).join('')}
         </select>
         <button onclick="concilCargarFaltante(${d.faltan.indexOf(b)})" style="background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);color:var(--blue);border-radius:5px;padding:4px 9px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Cargar</button>
