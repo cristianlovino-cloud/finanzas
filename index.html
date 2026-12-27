@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.2
+  CL-Finanzas v1.8.3
+  Compras repetidas: solo avisa si hay cuotas pendientes que se pisan (lo conciliado no se marca) y borra
+  únicamente esas. Carteles de aviso legibles.
+  --- v1.8.2 ---
   Resumen renovado y preparado para 2027 (el año estaba fijo en 2026). Pagos de tarjeta: Flujo explica
   por qué cuentan en el mes del vencimiento y permite pasarlos al resumen anterior si eran de ese.
   --- v1.8.1 ---
@@ -148,7 +151,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.2</title>
+<title>CL · Finanzas v1.8.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2825,7 +2828,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.2</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.3</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3957,11 +3960,13 @@ function _appModalCancel() {
 function showToast(msg, color) {
   const t = document.getElementById('toast');
   t.textContent = msg;
-  t.style.background = color ? 'rgba(167,139,250,.12)' : 'rgba(34,211,160,.12)';
-  t.style.color = color || P.green;
-  t.style.borderColor = color ? 'rgba(167,139,250,.3)' : 'rgba(34,211,160,.3)';
+  // Fondo opaco: el translúcido no se leía sobre el contenido. Los textos largos duran más.
+  t.style.background = '#0b2545';
+  t.style.color = '#fff';
+  t.style.borderColor = color || P.green;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2500);
+  clearTimeout(t._fin);
+  t._fin = setTimeout(() => t.classList.remove('show'), Math.max(2500, String(msg).length * 70));
 }
 
 // ══════════════════════════════════════════════════════
@@ -7753,13 +7758,19 @@ function comprasRepetidas() {
     const segura = a.nombre && b.nombre ? concilParecido(a.nombre, b.nombre) : (dias <= 5 && a.concepto === b.concepto);
     if (a.nombre && b.nombre && !segura) return;
     if (segura ? !(dias <= 5 || juntas) : !juntas || !(a.arranque !== undefined && b.arranque !== undefined)) return;
-    usadas.add(a.key); usadas.add(b.key);
+    // Si las dos están en un resumen conciliado, el banco cobró las dos: son compras distintas
+    if (a.cuotas.some(x => x.conciliada && b.cuotas.some(y => y.conciliada && y.cierre === x.cierre))) return;
     // Sobra la que menos cuotas tiene en resúmenes conciliados; si empatan, la más nueva
     const nc = s => s.cuotas.filter(c => c.conciliada).length;
     const [queda, sobra] = nc(a) !== nc(b) ? (nc(a) > nc(b) ? [a, b] : [b, a])
       : a.cuotas.length !== b.cuotas.length ? (a.cuotas.length > b.cuotas.length ? [a, b] : [b, a])
       : (a.ts <= b.ts ? [a, b] : [b, a]);
-    pares.push({ queda, sobra, segura });
+    // Solo se pueden borrar cuotas pendientes que la otra compra también tenga. Si no se pisan
+    // (ej. la 5 cargada un mes y la 6 al siguiente), es la misma compra cargada por partes.
+    const borrar = sobra.cuotas.filter(c => !c.conciliada && queda.cuotas.some(q => q.n === c.n || (c.cierre && q.cierre === c.cierre)));
+    if (!borrar.length) return;
+    usadas.add(a.key); usadas.add(b.key);
+    pares.push({ queda, sobra, segura, borrar });
   }));
   return pares;
 }
@@ -7769,14 +7780,16 @@ function htmlComprasRepetidas() {
   _repetidas = comprasRepetidas();
   if (!_repetidas.length) return '';
   const nom = s => String(s.nombre || s.concepto).replace(/^(MERPAGO|OPENPAY)\*/i, '').replace(/\s+\d{1,2}\/\d{1,2}$/, '');
-  const rango = s => { const n = s.cuotas.map(c => c.n); return n.length > 1 ? `cuotas ${n[0]} a ${n[n.length - 1]}` : `cuota ${n[0]}`; };
+  const rango = p => { const n = p.borrar.map(c => c.n); return n.length > 1 ? `cuotas ${n[0]} a ${n[n.length - 1]}` : `cuota ${n[0]}`; };
+  const quien = s => [nom(s), s.quien, s.fecha ? 'compra del ' + String(s.fecha).split('-').reverse().slice(0, 2).join('/') : ''].filter(Boolean).join(' · ');
   return `<div class="card gt-rep">
     <div class="ct" style="margin-bottom:4px">Compras en cuotas repetidas</div>
     ${_repetidas.map((p, i) => `
       <div class="gt-rep-f">
         <div style="font-weight:700">${nom(p.queda)}${nom(p.queda) !== nom(p.sobra) ? ` y ${nom(p.sobra)}` : ''}</div>
         <div class="gt-per-s">${gtMontoTxt(p.queda)} en ${p.queda.total} cuotas. ${p.segura ? 'Está cargada dos veces.' : 'Coinciden en importe, cuotas y mes: puede ser la misma.'}</div>
-        <div class="gt-per-s">Sobraría: ${nom(p.sobra)}, ${rango(p.sobra)}</div>
+        <div class="gt-per-s">Queda: ${quien(p.queda)}</div>
+        <div class="gt-per-s">Sobraría: ${quien(p.sobra)}, ${rango(p)}</div>
         <div style="display:flex;gap:8px;margin-top:8px">
           <button type="button" class="gt-rep-b on" onclick="borrarCompraRepetida(${i})">Borrar la repetida</button>
           <button type="button" class="gt-rep-b" onclick="noEsRepetida(${i})">Son distintas</button>
@@ -7789,10 +7802,9 @@ async function borrarCompraRepetida(i) {
   const p = _repetidas[i];
   if (!p) return;
   const dma = f => f ? f.split('-').reverse().map((x, k) => k === 2 ? x.slice(2) : x).join('/') : null;
-  const borrar = p.sobra.cuotas.filter(c => !c.conciliada), fijas = p.sobra.cuotas.length - borrar.length;
-  if (!borrar.length) { showToast('Todas sus cuotas están en resúmenes conciliados: no la toco', P.yellow); return; }
+  const borrar = p.borrar, fijas = p.sobra.cuotas.length - borrar.length;
   const lista = borrar.slice(0, 6).map(c => `· cuota ${c.n}/${p.sobra.total} — ${c.cierre ? 'resumen del ' + dma(c.cierre) : 'sin período todavía'}`).join('\n');
-  const ok = await appConfirm(`Se borra${borrar.length > 1 ? 'n' : ''} ${borrar.length} cuota${borrar.length > 1 ? 's' : ''} de ${gtMontoTxt(p.sobra)} de "${p.sobra.nombre || p.sobra.concepto}":\n\n${lista}${borrar.length > 6 ? `\n· y ${borrar.length - 6} más` : ''}\n\nLa otra compra queda como está.${fijas ? `\n\n${fijas} cuota${fijas > 1 ? 's' : ''} en resúmenes conciliados no se toca${fijas > 1 ? 'n' : ''}.` : ''}`);
+  const ok = await appConfirm(`Se borra${borrar.length > 1 ? 'n' : ''} ${borrar.length} cuota${borrar.length > 1 ? 's' : ''} de ${gtMontoTxt(p.sobra)} de "${p.sobra.nombre || p.sobra.concepto}":\n\n${lista}${borrar.length > 6 ? `\n· y ${borrar.length - 6} más` : ''}\n\nLa otra compra queda como está.${fijas ? `\n\nDe la repetida, ${fijas} cuota${fijas > 1 ? 's quedan' : ' queda'} como está${fijas > 1 ? 'n' : ''}: ya está${fijas > 1 ? 'n' : ''} conciliada${fijas > 1 ? 's' : ''} o la otra compra no la${fijas > 1 ? 's' : ''} tiene.` : ''}`);
   if (!ok) return;
   const ids = new Set(borrar.map(c => c.id));
   saveGastosTarjetas(getGastosTarjetas().filter(g => !ids.has(g.id)));
