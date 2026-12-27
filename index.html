@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.3
+  CL-Finanzas v1.8.4
+  Tarjetas: importes más grandes y alineados a la derecha, dólares debajo de los pesos y con coma decimal.
+  --- v1.8.3 ---
   Compras repetidas: solo avisa si hay cuotas pendientes que se pisan (lo conciliado no se marca) y borra
   únicamente esas. Carteles de aviso legibles.
   --- v1.8.2 ---
@@ -151,7 +153,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.3</title>
+<title>CL · Finanzas v1.8.4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -644,7 +646,7 @@ window.cfCargarMiHistorial = async function() {
         </div>`;
       html += pendientes.map(g => {
         const esUSD = g.moneda === 'USD';
-        const montoDisplay = esUSD ? `U$S ${Number(g.monto).toFixed(2)}` : fmt(g.monto);
+        const montoDisplay = esUSD ? `U$S ${numUsd(Number(g.monto))}` : fmt(g.monto);
         const fechaReal = g.fechaCompra || g.fecha;
         const fechaLabel = fechaReal ? new Date(fechaReal+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'}) : '';
         const cargadoPorOtro = g.cargadoPor !== quien;
@@ -1379,6 +1381,9 @@ button[style*="background: var(--green)"]{
 .pg-aviso{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(251,146,60,.13);font-size:var(--fs-sm);line-height:1.4;color:var(--text)}
 .pg-aviso span{display:flex;gap:8px;margin-top:8px}
 .pg-aviso button{flex:1;border:1px solid var(--border2);background:var(--s1);color:var(--text);border-radius:10px;padding:9px 6px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.tj-tot{text-align:right;line-height:1.2}
+.tj-tot b{display:block;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.6rem*var(--fnk,1));white-space:nowrap;font-variant-numeric:tabular-nums}
+.tj-tot b.usd{font-size:calc(1.25rem*var(--fnk,1))}
 .gt-mes::first-letter{text-transform:uppercase}
 .gt-rep{margin-bottom:14px;border:2px solid var(--orange)}
 .gt-rep-f{padding:10px 0;border-bottom:1px solid var(--border)}
@@ -2828,7 +2833,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.3</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.4</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3174,7 +3179,7 @@ function previsualizarBorradoPorRango() {
   }
   const sumaARS = matches.filter(g => (g.moneda||'ARS') === 'ARS').reduce((s,g) => s + (g.monto||0), 0);
   const sumaUSD = matches.filter(g => g.moneda === 'USD').reduce((s,g) => s + (g.monto||0), 0);
-  resultEl.innerHTML = `<span style="color:var(--yellow)">⚠ Se borrarían <b>${matches.length}</b> gastos — ARS ${fmt(sumaARS)}${sumaUSD>0 ? ' · U$S ' + sumaUSD.toFixed(2) : ''}. Revisá y tocá "Borrar" para confirmar.</span>`;
+  resultEl.innerHTML = `<span style="color:var(--yellow)">⚠ Se borrarían <b>${matches.length}</b> gastos — ARS ${fmt(sumaARS)}${sumaUSD>0 ? ' · U$S ' + numUsd(sumaUSD) : ''}. Revisá y tocá "Borrar" para confirmar.</span>`;
 }
 
 async function ejecutarBorradoPorRango() {
@@ -3189,7 +3194,7 @@ async function ejecutarBorradoPorRango() {
   const tarjetaNombre = (getTarjetas().find(t => t.id === tarjetaId) || {}).nombre || '?';
   const sumaARS = matches.filter(g => (g.moneda||'ARS') === 'ARS').reduce((s,g) => s + (g.monto||0), 0);
   const sumaUSD = matches.filter(g => g.moneda === 'USD').reduce((s,g) => s + (g.monto||0), 0);
-  if (!(await appConfirm(`Vas a borrar ${matches.length} gastos importados de ${tarjetaNombre} entre ${r.desde} y ${r.hasta} (ARS ${fmt(sumaARS)}${sumaUSD>0 ? ' + U$S ' + sumaUSD.toFixed(2) : ''}). Esto NO se puede deshacer. ¿Confirmás?`))) return;
+  if (!(await appConfirm(`Vas a borrar ${matches.length} gastos importados de ${tarjetaNombre} entre ${r.desde} y ${r.hasta} (ARS ${fmt(sumaARS)}${sumaUSD>0 ? ' + U$S ' + numUsd(sumaUSD) : ''}). Esto NO se puede deshacer. ¿Confirmás?`))) return;
 
   const idsABorrar = new Set(matches.map(g => g.id));
   const lista = getGastosTarjetas().filter(g => !idsABorrar.has(g.id));
@@ -6182,7 +6187,7 @@ function historialPrecioRecurrente(r) {
 function htmlHistorialRecurrente(r) {
   const h = historialPrecioRecurrente(r).slice(0, 12);
   if (!h.length) return '';
-  const plata = m => r.moneda === 'USD' ? 'U$S ' + Number(m).toFixed(2) : fmt(m);
+  const plata = m => r.moneda === 'USD' ? 'U$S ' + numUsd(Number(m)) : fmt(m);
   return `<div style="margin-top:12px">
     <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">PRECIO MES A MES</div>
     ${h.map((f, i) => {
@@ -6232,7 +6237,7 @@ function renderRecurrentesCfg() {
       <span style="font-size:var(--fs-sm);color:var(--muted)">Total mensual estimado</span>
       <div style="text-align:right">
         <div style="font-weight:700;font-size:var(--fs-md);color:var(--text)">${fmt(totalMensualARS)}</div>
-        ${totalMensualUSD > 0 ? `<div style="font-weight:700;font-size:var(--fs-md);color:var(--yellow)">U$S ${Number(totalMensualUSD).toFixed(2)}</div>` : ''}
+        ${totalMensualUSD > 0 ? `<div style="font-weight:700;font-size:var(--fs-md);color:var(--yellow)">U$S ${numUsd(Number(totalMensualUSD))}</div>` : ''}
       </div>
     </div>` +
   lista.map(r => {
@@ -7918,7 +7923,7 @@ function renderGastosTarjetas() {
       <div class="gt-hero-t">Este mes, por conciliar</div>
       <div class="gt-hero-n">${gtMontoTxt({ monto: totalEsteMesARS })}</div>
       ${totalEsteMesUSD > 0 ? `<div class="gt-hero-usd">+ U$S ${Number(totalEsteMesUSD).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
-      ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${Number(totalFuturoUSD).toFixed(2)}` : ''}</b></div>` : ''}
+      ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${numUsd(Number(totalFuturoUSD))}` : ''}</b></div>` : ''}
     </div>` + htmlComprasRepetidas() + renderTotalesPorPersona(gruposEsteMes);
 
   const esteMesHtml = gruposEsteMes.length > 0
@@ -8100,9 +8105,10 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
   const tarjetasDisponiblesEdit = getTarjetas();
   const totalARS = grupo.gastos.filter(g => g.moneda !== 'USD').reduce((s,g) => s + (g.monto||0), 0);
   const totalUSD = grupo.gastos.filter(g => g.moneda === 'USD').reduce((s,g) => s + (g.monto||0), 0);
-  const totalLabel = totalUSD > 0
-    ? (Math.round(totalARS) !== 0 ? `${gtMontoTxt({monto:totalARS})} · U$S ${Number(totalUSD).toFixed(2)}` : `U$S ${Number(totalUSD).toFixed(2)}`)
-    : gtMontoTxt({monto:totalARS});
+  // Pesos arriba y dólares abajo, para que los importes queden en columna entre tarjetas
+  const conPesos = !(totalUSD > 0) || Math.round(totalARS) !== 0;
+  const totalLabel = (conPesos ? `<b>${gtMontoTxt({ monto: totalARS })}</b>` : '')
+    + (totalUSD > 0 ? `<b class="${conPesos ? 'usd' : ''}">${gtMontoTxt({ monto: totalUSD, moneda: 'USD' })}</b>` : '');
   const fechaCierreLabel = new Date(grupo.cierre + 'T00:00:00').toLocaleDateString('es-AR', {day:'2-digit', month:'long', year:'numeric'});
 
   // Cuánto de ese total son bonificaciones: ya están restadas, se informan para que se vea
@@ -8122,17 +8128,17 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
 
   return `
   <div class="card" style="margin-bottom:12px;border-left:5px solid ${coloresTarjeta(grupo.tarjeta.nombre)[0]};${estaConciliado ? 'opacity:.6' : ''}">
-    <div class="ct" style="margin-bottom:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer" onclick="toggleGastosTarjetaDetalle('${key}')">
-      <div style="display:flex;align-items:center;gap:9px;min-width:0">
+    <div class="ct" style="margin-bottom:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:nowrap!important;gap:8px;cursor:pointer" onclick="toggleGastosTarjetaDetalle('${key}')">
+      <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1">
         ${bancoBadge(grupo.tarjeta.nombre, 32)}
         <div style="min-width:0">
           <div style="font-size:var(--fs-sm);font-weight:700">${grupo.tarjeta.nombre}${estadoBadge}</div>
-          <div style="font-family:var(--fm);font-weight:400;font-size:var(--fs-xs);color:var(--muted);margin-top:2px">cierre ${fechaCierreLabel}</div>
+          <div style="font-family:var(--fm);font-weight:400;font-size:var(--fs-xs);color:var(--muted);margin-top:2px">cierre ${fechaCortaConsola(grupo.cierre)} ${grupo.cierre.slice(0, 4)}</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px">
-        <span style="font-size:var(--fs-md);font-weight:700;color:${estaConciliado ? 'var(--muted)' : 'var(--orange)'}">${estaConciliado ? '✓ ' + totalLabel : totalLabel}</span>
-        <span id="toggle-icon-${safeKey}" style="color:var(--muted);font-size:var(--fs-md)">${colapsadoPorDefault ? '▶' : '▼'}</span>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+        <span class="tj-tot" style="color:${estaConciliado ? 'var(--muted)' : 'var(--orange)'}">${totalLabel}</span>
+        <span id="toggle-icon-${safeKey}" style="color:var(--muted);font-size:var(--fs-sm);width:16px;text-align:center">${colapsadoPorDefault ? '▶' : '▼'}</span>
       </div>
     </div>
     <div id="detalle-${safeKey}" style="${colapsadoPorDefault ? 'display:none' : ''}">
@@ -8222,7 +8228,7 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
       <div style="flex:1 1 100%">
         <div style="font-size:var(--fs-sm);font-weight:700">Total período: ${totalLabel}</div>
         ${bonifPartes.length ? `<div style="font-size:var(--fs-xs);color:var(--bonif)">Bonificaciones ya restadas: ${bonifPartes.join(' · ')}</div>` : ''}
-        ${totalUSD > 0 ? `<div style="font-size:var(--fs-xs);color:var(--muted)">U$S ${Number(totalUSD).toFixed(2)} sin pesificar · ARS ${fmt(totalARS)}</div>` : ''}
+        ${totalUSD > 0 ? `<div style="font-size:var(--fs-xs);color:var(--muted)">U$S ${numUsd(Number(totalUSD))} sin pesificar · ARS ${fmt(totalARS)}</div>` : ''}
         ${htmlPagosPeriodo(grupo.tarjeta.id, grupo.cierre, totalARS, totalUSD)}
       </div>
       ${!estaConciliado ? `<button onclick="abrirPagoAnticipado('${grupo.tarjeta.id}','${grupo.cierre}')" class="btn btn-o" style="padding:6px 12px;font-size:var(--fs-sm)">💸 Pagar</button>` : ''}
@@ -8304,7 +8310,7 @@ async function moverPagoTc(ts, cierreNuevo) {
   showToast(`✓ Listo: ahora cuenta en ${mesLabel(fecha.slice(0, 7))}`);
 }
 
-function fmtUsdPago(n) { return 'U$S ' + (n % 1 === 0 ? n.toLocaleString('es-AR') : Number(n).toFixed(2)); }
+function fmtUsdPago(n) { return 'U$S ' + (n % 1 === 0 ? n.toLocaleString('es-AR') : numUsd(Number(n))); }
 
 function htmlPagosPeriodo(tarjetaId, cierre, totalARS, totalUSD) {
   const p = pagosDePeriodo(tarjetaId, cierre);
@@ -8534,7 +8540,7 @@ function renderFuturosAgrupados(gruposFuturos) {
     const esEspera = d.grupos.some(gr => gr.esEsperando);
     const label = esEspera ? 'Más adelante' : new Date(mes + '-01T00:00:00').toLocaleDateString('es-AR', {month:'long', year:'numeric'});
     const totalLabel = d.totalUSD > 0
-      ? (d.totalARS > 0 ? `${fmt(d.totalARS)} · U$S ${Number(d.totalUSD).toFixed(2)}` : `U$S ${Number(d.totalUSD).toFixed(2)}`)
+      ? (d.totalARS > 0 ? `${fmt(d.totalARS)} · U$S ${numUsd(Number(d.totalUSD))}` : `U$S ${numUsd(Number(d.totalUSD))}`)
       : fmt(d.totalARS);
     const safeId = 'fut_' + mes.replace('-','_');
     // Gastos individuales con editor
@@ -8841,7 +8847,7 @@ async function reconciliarSaldo(i) {
   const ct = cuentas[i];
   const moneda = ct.moneda === 'USD' ? 'U$S' : '$';
   const saldoActual = ct.moneda === 'USD'
-    ? 'U$S ' + ct.saldo.toFixed(2)
+    ? 'U$S ' + numUsd(ct.saldo)
     : fmt(ct.saldo);
   const nuevo = await appPrompt(
     `RECONCILIAR "${ct.nombre.toUpperCase()}"\n\nSaldo guardado: ${saldoActual}\n\nIngresá el saldo REAL actual (${moneda}):`,
@@ -9176,7 +9182,7 @@ function anularTransferencia(transfId) {
   const monto = Math.abs(sale.monto);
   const moneda = sale.moneda;
   const etiqueta = sale.cuenta + ' → ' + entra.cuenta;
-  const montoTxt = moneda === 'USD' ? 'U$S ' + monto.toFixed(2) : fmt(monto);
+  const montoTxt = moneda === 'USD' ? 'U$S ' + numUsd(monto) : fmt(monto);
   if (!confirm(`¿Anular la transferencia ${etiqueta} por ${montoTxt}?\n\nLos saldos vuelven a como estaban y queda registrada la anulación.`)) return;
 
   const cuentas = getCuentas();
@@ -10007,10 +10013,11 @@ function gtComercio(g) {
 
 // Monto con su signo. fmt() descarta el signo a propósito, así que una bonificación (−$7) se
 // leía "$7" en rojo, igual que un gasto, aunque en el total ya estuviera restando.
+function numUsd(n) { return Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function gtMontoTxt(g) {
   const m = parseFloat(g.monto) || 0;
-  return (m < 0 ? '−' : '') + (g.moneda === 'USD' ? 'U$S ' + Math.abs(m).toFixed(2)
-    : (m && Math.abs(m) < 1) ? '$' + Math.abs(m).toFixed(2).replace('.', ',') // chicas: que no se lean $0
+  return (m < 0 ? '−' : '') + (g.moneda === 'USD' ? 'U$S ' + numUsd(Math.abs(m))
+    : (m && Math.abs(m) < 1) ? '$' + numUsd(Math.abs(m)) // chicas: que no se lean $0
     : fmt(m));
 }
 function gtMontoColor(g, normal) { return (parseFloat(g.monto) || 0) < 0 ? 'var(--bonif)' : normal; }
@@ -10248,7 +10255,7 @@ function renderHistorialTransf() {
     const mFmt  = !m.monto
       ? ''
       : m.moneda === 'USD'
-        ? signo + ' U$S ' + Math.abs(m.monto).toFixed(2)
+        ? signo + ' U$S ' + numUsd(Math.abs(m.monto))
         : signo + ' ' + (typeof fmtK==='function' ? fmtK(Math.abs(m.monto)) : '$'+Math.abs(m.monto));
     const desc = m.desc || m.cuenta;
 
@@ -10265,7 +10272,7 @@ function renderHistorialTransf() {
       ? (() => { const e = m.editado[m.editado.length - 1];
                  if (e.antesCuenta) return `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:1px">antes estaba en: ${e.antesCuenta}</div>`;
                  const a = e.antes; if (!a) return '';
-                 const mt = a.moneda === 'USD' ? 'U$S ' + a.monto.toFixed(2) : fmt(a.monto);
+                 const mt = a.moneda === 'USD' ? 'U$S ' + numUsd(a.monto) : fmt(a.monto);
                  return `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:1px">antes: ${a.desde} → ${a.hacia} · ${mt}</div>`; })()
       : '';
 
@@ -10382,7 +10389,7 @@ function etiquetaTarjetaConSaldo(t) {
   if (!r || (!r.ars && !r.usd)) return t.nombre;
   const partes = [];
   if (r.ars) partes.push(fmt(r.ars));
-  if (r.usd) partes.push('U$S ' + (r.usd % 1 === 0 ? r.usd.toLocaleString('es-AR') : r.usd.toFixed(2)));
+  if (r.usd) partes.push('U$S ' + (r.usd % 1 === 0 ? r.usd.toLocaleString('es-AR') : numUsd(r.usd)));
   return `${t.nombre} — ${partes.join(' · ')}`;
 }
 
@@ -11477,7 +11484,7 @@ function concilRenderResultado() {
             <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${y.a.g.servicio || y.a.g.tipo}</div>
             <div style="font-size:var(--fs-xs);color:var(--muted)">${y.b.desc} · está en ${f(y.a.cierre)}</div>
           </div>
-          <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${y.a.esUsd ? 'U$S ' + y.a.m.toFixed(2) : fmt(y.a.m)}</div>
+          <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${y.a.esUsd ? 'U$S ' + numUsd(y.a.m) : fmt(y.a.m)}</div>
         </div>
         <div style="display:flex;gap:6px;margin-top:6px">
           <button onclick="concilMoverAcaPeriodo(${d.yaCargadas.indexOf(y)})" style="background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.3);color:#a78bfa;border-radius:5px;padding:4px 10px;font-size:var(--fs-xs);font-weight:700;cursor:pointer">Mover a este resumen</button>
@@ -11496,7 +11503,7 @@ function concilRenderResultado() {
               b.cuota.total > b.cuota.n ? ` — se crean también las ${b.cuota.total - b.cuota.n} que faltan` : ' — última'}</span>` : ''
           }</div>
         </div>
-        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + b.usdK.toFixed(2) : gtMontoTxt({ monto: b.k })}</div>
+        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + numUsd(b.usdK) : gtMontoTxt({ monto: b.k })}</div>
         <select id="concil-quien-${d.faltan.indexOf(b)}" class="fi" style="width:98px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
           ${['Cris','Lara','Emma'].map(q => `<option value="${q}" ${q === (b.quien || _concilQuienDefault) ? 'selected' : ''}>${q}</option>`).join('')}
         </select>
@@ -11510,8 +11517,8 @@ function concilRenderResultado() {
           <div style="font-size:var(--fs-xs);color:var(--muted)">${p.b.desc} · ${p.b.fecha.split('-').reverse().slice(0, 2).join('/')}${p.a.g.recurrenteId ? ' · débito automático' : ''}</div>
         </div>
         <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0;text-align:right">
-          <span style="color:var(--muted)">${p.a.esUsd ? 'U$S ' + p.a.m.toFixed(2) : fmt(p.a.m)}</span><br>
-          <span style="color:var(--yellow)">${p.a.esUsd ? 'U$S ' + p.b.usdK.toFixed(2) : fmt(p.b.k)}</span>
+          <span style="color:var(--muted)">${p.a.esUsd ? 'U$S ' + numUsd(p.a.m) : fmt(p.a.m)}</span><br>
+          <span style="color:var(--yellow)">${p.a.esUsd ? 'U$S ' + numUsd(p.b.usdK) : fmt(p.b.k)}</span>
         </div>
         <button onclick="concilUsarMontoBanco(${i})" style="background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.3);color:var(--yellow);border-radius:5px;padding:4px 9px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Usar</button>
       </div>`)}
@@ -11951,7 +11958,7 @@ function renderEvolucionFci() {
   }
 
   const fmtM = (v, moneda) => moneda === 'USD'
-    ? 'U$S ' + (v % 1 === 0 ? v.toLocaleString('es-AR') : v.toFixed(2))
+    ? 'U$S ' + (v % 1 === 0 ? v.toLocaleString('es-AR') : numUsd(v))
     : fmt(v);
 
   const filas = snaps.slice().reverse().map((s, i, arr) => {
@@ -12482,7 +12489,7 @@ function irATab(id) {
 function fmtUsd(n) {
   const v = parseFloat(n) || 0;
   const abs = Math.abs(v);
-  return (v < 0 ? '-' : '') + 'U$S ' + (abs % 1 === 0 ? abs.toLocaleString('es-AR') : abs.toFixed(2));
+  return (v < 0 ? '-' : '') + 'U$S ' + (abs % 1 === 0 ? abs.toLocaleString('es-AR') : numUsd(abs));
 }
 
 // fmt() usa Math.abs, así que un saldo negativo pierde el signo. En la consola el signo tiene
