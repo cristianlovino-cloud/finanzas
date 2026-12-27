@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.9
+  CL-Finanzas v1.8.0
+  Tarjetas renovada: "Quién gastó" con avatares, porcentajes y detalle por categoría al tocar; total del
+  mes destacado; links de Lara y Emma pasan a Config; el orden queda como un botón junto al buscador.
+  --- v1.7.9 ---
   Conciliación: lee también los PDF de Banco Municipal y Mercado Pago. Ya están las cinco tarjetas.
   --- v1.7.8 ---
   Conciliación: lee el resumen en PDF de BBVA (Visa y Mastercard) y elige sola la tarjeta del PDF.
@@ -139,7 +142,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.9</title>
+<title>CL · Finanzas v1.8.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1328,6 +1331,36 @@ button[style*="background: var(--green)"]{
 .own-modo button{border:none;background:none;border-radius:10px;padding:10px 6px;cursor:pointer;color:var(--muted);font-family:var(--fm);font-size:var(--fs-sm);font-weight:700}
 .own-modo button.on{background:var(--s1);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .own-modo button.on.bonif{color:var(--bonif)}
+
+/* ── v1.8.0: total del mes y quién gastó ── */
+.gt-hero{border-radius:20px;padding:18px 20px;margin-bottom:14px;color:#fff;background:linear-gradient(135deg,#0b2545,#0f5e7d);box-shadow:0 6px 18px rgba(11,37,69,.25)}
+.gt-hero-t{font-size:var(--fs-sm);opacity:.85}
+.gt-hero-n{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(2.9rem*var(--fnk,1));line-height:1.15;letter-spacing:var(--fnls,.01em)}
+.gt-hero-usd{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.5rem*var(--fnk,1));color:#fcd34d}
+.gt-hero-f{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.2);font-size:var(--fs-sm)}
+.gt-barra{display:flex;gap:3px;height:12px;margin-bottom:8px}
+.gt-barra span{min-width:5px;border-radius:4px}
+.gt-per{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;background:none;border:none;cursor:pointer;text-align:left;color:var(--text);font-family:var(--fm)}
+.gt-av{width:42px;height:42px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-family:var(--ft);font-weight:700;font-size:1.15rem}
+.gt-per-m{flex:1;min-width:0;display:flex;flex-direction:column}
+.gt-per-n{font-weight:700;font-size:var(--fs-md);line-height:1.25}
+.gt-per-s{font-size:var(--fs-xs);color:var(--muted);line-height:1.35}
+.gt-per-m .gt-per-s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-per-r{display:flex;flex-direction:column;align-items:flex-end;flex-shrink:0}
+.gt-per-v{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.6rem*var(--fnk,1));line-height:1.15;font-variant-numeric:tabular-nums}
+.gt-per-c{color:var(--muted);font-size:var(--fs-sm);width:10px;flex-shrink:0}
+.gt-per-d{padding:2px 0 10px 54px}
+.gt-cat{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:var(--fs-sm);margin-bottom:8px}
+.gt-cat-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gt-cat-v{font-weight:700;font-variant-numeric:tabular-nums}
+.gt-cat-b{grid-column:1/-1;height:5px;border-radius:3px;background:var(--s3);overflow:hidden}
+.gt-cat-b i{display:block;height:100%;border-radius:3px}
+.gt-orden{flex-shrink:0;border:1px solid var(--border2);background:var(--s2);color:var(--text);border-radius:12px;padding:0 13px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
+.gt-orden.on{border-color:var(--bonif);color:var(--bonif)}
+#tj-buscar-resultado:not(:empty){margin-top:10px}
+#page-tarjetas input[type=checkbox]{appearance:none;-webkit-appearance:none;width:22px !important;height:22px !important;flex-shrink:0;margin:0;border:2px solid var(--muted);border-radius:7px;background:var(--s1);cursor:pointer;display:grid;place-content:center}
+#page-tarjetas input[type=checkbox]:checked{background:#047857;border-color:#047857}
+#page-tarjetas input[type=checkbox]:checked::after{content:'✓';color:#fff;font-size:14px;font-weight:700;line-height:1}
 </style>
 </head>
 <body>
@@ -2333,26 +2366,6 @@ button[style*="background: var(--green)"]{
 <!-- ════════════ GASTOS TARJETAS (Lara / Emma) ════════════ -->
 <div class="page" id="page-tarjetas">
 
-  <div class="card" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleTarjetasIntro()">
-      <div class="ct" style="margin-bottom:0">💳 Gastos con tarjetas — desglose del resumen</div>
-      <span id="tarjetas-intro-chevron" style="color:var(--muted);font-size:var(--fs-md);transition:transform .2s">▶</span>
-    </div>
-    <div id="tarjetas-intro-body" style="display:none;margin-top:12px">
-      <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
-        Acá vas mapeando todo el consumo del período (vos, Lara y Emma) por categoría y tipo de gasto, para totalizar y comparar contra el resumen real cuando lo emite el banco. No toca Flujo ni Overview en ningún momento — el pago del resumen lo seguís cargando vos, donde siempre, cuando vence.
-      </p>
-      <div style="background:var(--s2);border-radius:8px;padding:10px;margin-bottom:12px;font-size:var(--fs-xs);color:var(--muted2);line-height:1.6">
-        <b style="color:var(--text)">¿Cómo se arma cada resumen?</b><br>
-        Cierre anterior → ━━━ consumos de ese período ━━━ → Cierre actual<br>
-        Cada gasto se agrupa entre el cierre previo y el siguiente cierre de esa tarjeta, no por mes calendario. Por eso podés ver dos cards de la misma tarjeta a la vez: una recién cerrada (lista para pagar) y otra todavía corriendo.
-      </div>
-      <button onclick="copiarLinkCargaFamiliar('Lara')" class="btn btn-g" style="width:100%;margin-bottom:6px">🔗 Link para Lara</button>
-      <button onclick="copiarLinkCargaFamiliar('Emma')" class="btn btn-g" style="width:100%;margin-bottom:6px">🔗 Link para Emma</button>
-      <button onclick="window.cfSincronizarAhora && window.cfSincronizarAhora()" class="btn btn-o" style="width:100%">🔄 Sincronizar ahora</button>
-    </div>
-  </div>
-
   <!-- CONCILIAR CON RESUMEN DEL BANCO -->
   <div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleConcilBanco()">
@@ -2449,18 +2462,15 @@ button[style*="background: var(--green)"]{
     <button id="own-tj-submit" onclick="ownCargarGastoTarjeta()" class="btn btn-g" style="width:100%">＋ Registrar mi gasto</button>
   </div>
 
-  <div style="display:flex;gap:8px;align-items:center;margin:12px 0 4px">
-    <span style="font-size:var(--fs-xs);color:var(--muted)">Ordenar por:</span>
-    <button id="orden-fecha-btn" class="chip" onclick="setOrdenGastosTarjeta('fecha')" style="border:1px solid var(--green);color:var(--green);background:rgba(34,211,160,.1)">Fecha</button>
-    <button id="orden-monto-btn" class="chip" onclick="setOrdenGastosTarjeta('monto')" style="border:1px solid var(--border2);color:var(--muted2);background:var(--s2)">Monto (ver duplicados)</button>
-  </div>
-
   <!-- Buscador: encuentra un gasto en CUALQUIER período, incluidos los futuros y los que
        esperan período, que son los dos lugares donde "desaparece" una compra. -->
   <div class="card" style="margin-bottom:14px">
-    <input type="text" id="tj-buscar" class="fi" placeholder="🔍 Buscar un gasto (ej. Faldani, 114, service)"
-      oninput="buscarGastoTarjeta(this.value)" style="width:100%;font-size:var(--fs-sm);padding:9px 12px">
-    <div id="tj-buscar-resultado" style="margin-top:10px"></div>
+    <div style="display:flex;gap:8px;align-items:stretch">
+      <input type="text" id="tj-buscar" class="fi" placeholder="🔍 Buscar un gasto"
+        oninput="buscarGastoTarjeta(this.value)" style="flex:1;min-width:0;font-size:var(--fs-sm);padding:9px 12px">
+      <button type="button" id="orden-btn" class="gt-orden" onclick="setOrdenGastosTarjeta(ordenGastosTarjeta === 'fecha' ? 'monto' : 'fecha')" title="Cambia el orden de los gastos dentro de cada tarjeta">↕ Fecha</button>
+    </div>
+    <div id="tj-buscar-resultado"></div>
   </div>
 
   <div id="tarjetas-periodos-list"></div>
@@ -2596,6 +2606,16 @@ button[style*="background: var(--green)"]{
   <div style="max-width:600px">
 
     <!-- LOGOS DE BANCOS -->
+    <div class="card" data-acc-fija="familia" style="margin-bottom:14px">
+      <div class="ct">👨‍👩‍👧 Carga familiar — links de Lara y Emma</div>
+      <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
+        Con su link cada una carga los gastos desde su teléfono y te aparecen en Tarjetas. Al tocar se copia el link y te muestra el PIN.
+      </p>
+      <button onclick="copiarLinkCargaFamiliar('Lara')" class="btn btn-g" style="width:100%;margin-bottom:8px">🔗 Link para Lara</button>
+      <button onclick="copiarLinkCargaFamiliar('Emma')" class="btn btn-g" style="width:100%;margin-bottom:8px">🔗 Link para Emma</button>
+      <button onclick="window.cfSincronizarAhora && window.cfSincronizarAhora()" class="btn btn-o" style="width:100%">🔄 Traer ahora lo que cargaron</button>
+    </div>
+
     <div class="card" style="margin-bottom:14px">
       <div class="ct">🎨 Logos de bancos</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
@@ -2810,7 +2830,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.9</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.0</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4016,13 +4036,6 @@ window.cfCerrarSesion = function() {
 };
 
 // ── Toggle intro tarjetas y recurrentes ──
-function toggleTarjetasIntro() {
-  const body = document.getElementById('tarjetas-intro-body');
-  const chev = document.getElementById('tarjetas-intro-chevron');
-  const open = body.style.display === 'none';
-  body.style.display = open ? 'block' : 'none';
-  chev.textContent = open ? '▼' : '▶';
-}
 function toggleRecurrentesCfg() {
   const body = document.getElementById('rec-cfg-body');
   const chev = document.getElementById('rec-cfg-chevron');
@@ -7642,13 +7655,10 @@ let   gtConciliadosAbierto = false;
 let   gtSeccionFuturosAbierta = false;
 function setOrdenGastosTarjeta(modo) {
   ordenGastosTarjeta = modo;
-  const btnFecha = document.getElementById('orden-fecha-btn');
-  const btnMonto = document.getElementById('orden-monto-btn');
-  if (btnFecha && btnMonto) {
-    const activo = 'border:1px solid var(--green);color:var(--green);background:rgba(34,211,160,.1)';
-    const inactivo = 'border:1px solid var(--border2);color:var(--muted2);background:var(--s2)';
-    btnFecha.style.cssText = modo === 'fecha' ? activo : inactivo;
-    btnMonto.style.cssText = modo === 'monto' ? activo : inactivo;
+  const btn = document.getElementById('orden-btn');
+  if (btn) {
+    btn.textContent = modo === 'monto' ? '↕ Monto' : '↕ Fecha';
+    btn.classList.toggle('on', modo === 'monto');
   }
   renderGastosTarjetas();
 }
@@ -7745,23 +7755,11 @@ function renderGastosTarjetas() {
     </div>` : '';
 
   const headerHtml = `
-    <div class="card" style="margin-bottom:14px;background:var(--s1);border:1px solid var(--border2)">
-      <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Este mes — lo que hay que conciliar ahora</div>
-      <div style="display:flex;gap:10px;margin-bottom:8px">
-        <div style="flex:1;padding:8px 10px;background:var(--s2);border-radius:8px;border-left:3px solid var(--orange)">
-          <div style="font-size:.58rem;color:var(--muted);text-transform:uppercase">En pesos</div>
-          <div style="font-family:var(--fh);font-weight:700;font-size:1.15rem;color:var(--orange)">${fmt(totalEsteMesARS)}</div>
-        </div>
-        ${totalEsteMesUSD > 0 ? `
-        <div style="flex:1;padding:8px 10px;background:var(--s2);border-radius:8px;border-left:3px solid var(--yellow)">
-          <div style="font-size:.58rem;color:var(--muted);text-transform:uppercase">En dólares</div>
-          <div style="font-family:var(--fh);font-weight:700;font-size:1.15rem;color:var(--yellow)">U$S ${Number(totalEsteMesUSD).toFixed(2)}</div>
-        </div>` : ''}
-      </div>
-      ${gruposFuturos.length > 0 ? `
-      <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px">
-        <div style="font-size:var(--fs-xs);color:var(--muted)">A futuro (${gruposFuturos.length} período${gruposFuturos.length!==1?'s':''}, ver abajo): ${fmt(totalFuturoARS)}${totalFuturoUSD>0?` · U$S ${Number(totalFuturoUSD).toFixed(2)}`:''}</div>
-      </div>` : ''}
+    <div class="gt-hero">
+      <div class="gt-hero-t">Este mes, por conciliar</div>
+      <div class="gt-hero-n">${gtMontoTxt({ monto: totalEsteMesARS })}</div>
+      ${totalEsteMesUSD > 0 ? `<div class="gt-hero-usd">+ U$S ${Number(totalEsteMesUSD).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
+      ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${Number(totalFuturoUSD).toFixed(2)}` : ''}</b></div>` : ''}
     </div>` + renderTotalesPorPersona(gruposEsteMes);
 
   const esteMesHtml = gruposEsteMes.length > 0
@@ -7848,40 +7846,77 @@ function renderGastosTarjetas() {
 }
 
 // ── Totales por persona (ARS y USD separados, sin convertir), sobre los períodos abiertos ──
+const PERSONAS_GT = {
+  'Cris': ['#0369a1', '#0ea5e9'], 'Lara': ['#7c3aed', '#c026d3'], 'Emma': ['#0f766e', '#14b8a6'],
+  'Recurrente automático': ['#475569', '#94a3b8'],
+};
+const gtPersonasAbiertas = new Set(); // quién tiene el detalle desplegado
+let gtUltimosGrupos = [];
+
+function togglePersonaGt(btn) {
+  const n = btn.dataset.persona;
+  if (gtPersonasAbiertas.has(n)) gtPersonasAbiertas.delete(n); else gtPersonasAbiertas.add(n);
+  const cont = document.getElementById('gt-personas');
+  if (cont) cont.outerHTML = renderTotalesPorPersona(gtUltimosGrupos);
+}
+
 function renderTotalesPorPersona(gruposAbiertos) {
-  const porPersona = {}; // nombre -> { ars, usd }
-  gruposAbiertos.forEach(grupo => {
-    grupo.gastos.forEach(g => {
-      const nombre = g.gastoDe || g.cargadoPor || 'Sin asignar';
-      if (!porPersona[nombre]) porPersona[nombre] = { ars: 0, usd: 0 };
-      if (g.moneda === 'USD') porPersona[nombre].usd += (g.monto||0);
-      else porPersona[nombre].ars += (g.monto||0);
-    });
-  });
+  gtUltimosGrupos = gruposAbiertos;
+  const por = {}; // nombre -> { ars, usd, n, cats }
+  gruposAbiertos.forEach(grupo => grupo.gastos.forEach(g => {
+    const nombre = g.gastoDe || g.cargadoPor || 'Sin asignar';
+    const d = por[nombre] || (por[nombre] = { ars: 0, usd: 0, n: 0, cats: {} });
+    const m = parseFloat(g.monto) || 0;
+    d.n++;
+    if (g.moneda === 'USD') { d.usd += m; return; }
+    d.ars += m;
+    const cat = String(g.tipo || 'Sin categoría').replace(/\s*\(cuota[^)]*\)/i, '').trim();
+    d.cats[cat] = (d.cats[cat] || 0) + m;
+  }));
 
-  const nombres = Object.keys(porPersona);
-  if (nombres.length === 0) return '';
+  const nombres = Object.keys(por).sort((a, b) => por[b].ars - por[a].ars);
+  if (!nombres.length) return '';
 
-  const quienColores = { 'Cris':'var(--blue)', 'Lara':'var(--purple)', 'Emma':'var(--green)', 'Recurrente automático':'var(--muted)' };
+  // El porcentaje es solo sobre pesos: los dólares se muestran aparte, nunca se suman
+  const total = nombres.reduce((s, n) => s + Math.max(por[n].ars, 0), 0);
+  const pct = n => total > 0 ? Math.max(por[n].ars, 0) / total * 100 : 0;
+  const pctTxt = v => v > 0 && v < 1 ? '<1%' : Math.round(v) + '%';
+  const col = n => PERSONAS_GT[n] || ['#b45309', '#f59e0b'];
+  const esAuto = n => n === 'Recurrente automático';
+  const seguro = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
-  const filas = nombres
-    .sort((a,b) => (porPersona[b].ars - porPersona[a].ars))
-    .map(nombre => {
-      const d = porPersona[nombre];
-      const color = quienColores[nombre] || 'var(--yellow)';
-      return `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;gap:10px">
-        <span style="font-size:var(--fs-sm);font-weight:700;color:${color}">${nombre}</span>
-        <div style="display:flex;gap:10px;align-items:baseline">
-          <span style="font-size:var(--fs-sm);font-weight:700">${gtMontoTxt({monto:d.ars})}</span>
-          ${d.usd > 0 ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--yellow)">U$S ${d.usd.toLocaleString('es-AR')}</span>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+  const barra = nombres.filter(n => pct(n) > 0)
+    .map(n => `<span style="flex:${pct(n).toFixed(2)} 1 0;background:linear-gradient(90deg,${col(n).join(',')})"></span>`).join('');
+
+  const filas = nombres.map(n => {
+    const d = por[n], c = col(n), abierta = gtPersonasAbiertas.has(n);
+    const cats = Object.entries(d.cats).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    const max = cats.length ? cats[0][1] : 1;
+    return `
+      <button type="button" class="gt-per" data-persona="${seguro(n)}" aria-expanded="${abierta}" onclick="togglePersonaGt(this)">
+        <span class="gt-av" style="background:linear-gradient(135deg,${c.join(',')})">${esAuto(n) ? '⟳' : seguro(n.charAt(0).toUpperCase())}</span>
+        <span class="gt-per-m">
+          <span class="gt-per-n">${esAuto(n) ? 'Débitos automáticos' : seguro(n)}</span>
+          <span class="gt-per-s">${cats.length ? `Más en ${seguro(cats[0][0])}` : `${d.n} movimiento${d.n > 1 ? 's' : ''}`}</span>
+        </span>
+        <span class="gt-per-r">
+          <span class="gt-per-v">${gtMontoTxt({ monto: d.ars })}</span>
+          <span class="gt-per-s">${pctTxt(pct(n))}${Math.abs(d.usd) >= 0.005 ? ` · <b style="color:var(--text)">U$S ${d.usd.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>` : ''}</span>
+        </span>
+        <span class="gt-per-c">${abierta ? '▾' : '▸'}</span>
+      </button>
+      ${abierta ? `<div class="gt-per-d">
+        ${cats.slice(0, 5).map(([k, v]) => `
+          <div class="gt-cat"><span class="gt-cat-n">${seguro(k)}</span><span class="gt-cat-v">${fmt(v)}</span>
+            <span class="gt-cat-b"><i style="width:${Math.max(v / max * 100, 2).toFixed(1)}%;background:linear-gradient(90deg,${c.join(',')})"></i></span></div>`).join('')}
+        <div class="gt-per-s">${d.n} movimiento${d.n > 1 ? 's' : ''}${cats.length > 5 ? ` · ${cats.length - 5} categoría${cats.length > 6 ? 's' : ''} más` : ''}</div>
+      </div>` : ''}`;
+  }).join('');
 
   return `
-    <div class="card" style="margin-bottom:14px">
-      <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Total por persona — este mes</div>
+    <div class="card" id="gt-personas" style="margin-bottom:14px">
+      <div class="ct" style="margin-bottom:12px">Quién gastó este mes</div>
+      ${barra ? `<div class="gt-barra">${barra}</div>` : ''}
       ${filas}
     </div>`;
 }
@@ -7923,17 +7958,17 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
   const yaCerro = grupo.cierre < hoyISO;
   const estadoBadge = estaConciliado ? ''
     : yaCerro
-      ? `<span style="font-size:.58rem;color:var(--red);background:rgba(244,63,94,.1);padding:1px 6px;border-radius:4px;margin-left:6px">resumen cerrado</span>`
-      : `<span style="font-size:.58rem;color:var(--green);background:rgba(34,211,160,.1);padding:1px 6px;border-radius:4px;margin-left:6px">en curso</span>`;
+      ? `<span style="font-family:var(--fm);font-size:var(--fs-xs);font-weight:600;color:var(--red);background:rgba(244,63,94,.12);padding:2px 8px;border-radius:20px;margin-left:6px;white-space:nowrap">cerrado</span>`
+      : `<span style="font-family:var(--fm);font-size:var(--fs-xs);font-weight:600;color:var(--bonif);background:rgba(16,185,129,.14);padding:2px 8px;border-radius:20px;margin-left:6px;white-space:nowrap">en curso</span>`;
 
   return `
-  <div class="card" style="margin-bottom:14px;${estaConciliado ? 'opacity:.6' : ''}">
-    <div class="ct" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer" onclick="toggleGastosTarjetaDetalle('${key}')">
+  <div class="card" style="margin-bottom:12px;border-left:5px solid ${coloresTarjeta(grupo.tarjeta.nombre)[0]};${estaConciliado ? 'opacity:.6' : ''}">
+    <div class="ct" style="margin-bottom:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer" onclick="toggleGastosTarjetaDetalle('${key}')">
       <div style="display:flex;align-items:center;gap:9px;min-width:0">
         ${bancoBadge(grupo.tarjeta.nombre, 32)}
         <div style="min-width:0">
           <div style="font-size:var(--fs-sm);font-weight:700">${grupo.tarjeta.nombre}${estadoBadge}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">cierre ${fechaCierreLabel}</div>
+          <div style="font-family:var(--fm);font-weight:400;font-size:var(--fs-xs);color:var(--muted);margin-top:2px">cierre ${fechaCierreLabel}</div>
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:8px">
@@ -9586,11 +9621,13 @@ function prepararAcordeonConfig() {
 
   const abiertos = new Set(JSON.parse(localStorage.getItem('cl_config_abiertos') || '[]'));
 
-  pagina.querySelectorAll('.card').forEach((card, i) => {
+  let numPanel = 0; // las tarjetas con clave fija no corren la numeración de las demás
+  pagina.querySelectorAll('.card').forEach(card => {
+    const i = card.dataset.accFija ? -1 : numPanel++;
     const titulo = card.querySelector(':scope > .ct');
     if (!titulo) return;
 
-    const clave = 'cfg_' + i;
+    const clave = 'cfg_' + (card.dataset.accFija || i);
     card.dataset.accKey = clave;
 
     // Todo lo que viene después del título pasa a ser el cuerpo plegable
