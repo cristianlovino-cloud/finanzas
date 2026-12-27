@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.0
+  CL-Finanzas v1.8.1
+  Aviso de compras en cuotas repetidas en Tarjetas (se borra la que sobra sin tocar lo conciliado),
+  cuotas esperando período agrupadas por compra, y Cuentas y Flujo con el diseño nuevo.
+  --- v1.8.0 ---
   Tarjetas renovada: "Quién gastó" con avatares, porcentajes y detalle por categoría al tocar; total del
   mes destacado; links de Lara y Emma pasan a Config; el orden queda como un botón junto al buscador.
   --- v1.7.9 ---
@@ -142,7 +145,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.0</title>
+<title>CL · Finanzas v1.8.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1355,6 +1358,24 @@ button[style*="background: var(--green)"]{
 .gt-cat-v{font-weight:700;font-variant-numeric:tabular-nums}
 .gt-cat-b{grid-column:1/-1;height:5px;border-radius:3px;background:var(--s3);overflow:hidden}
 .gt-cat-b i{display:block;height:100%;border-radius:3px}
+.gt-mes::first-letter{text-transform:uppercase}
+.gt-rep{margin-bottom:14px;border:2px solid var(--orange)}
+.gt-rep-f{padding:10px 0;border-bottom:1px solid var(--border)}
+.gt-rep-f:last-child{border-bottom:none;padding-bottom:0}
+.gt-rep-b{flex:1;border:1px solid var(--border2);background:none;color:var(--text);border-radius:12px;padding:11px 8px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.gt-rep-b.on{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.ct-ley{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:var(--fs-sm)}
+.ct-ley i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+.fl-prog{height:12px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden;margin:10px 0 6px}
+.fl-prog i{display:block;height:100%;border-radius:6px}
+.fl-dos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.2)}
+.fl-dos span{display:block;font-size:var(--fs-sm);opacity:.85}
+.fl-dos b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.6rem*var(--fnk,1))}
+.fl-cat{padding:11px 0;border-bottom:1px solid var(--border)}
+.fl-cat-t{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.fl-cat .gt-cat-b{margin:5px 0}
+.fl-sin summary{padding:13px 0 6px;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--muted);list-style-position:inside}
+.fl-sin summary b{float:right;color:var(--text)}
 .gt-orden{flex-shrink:0;border:1px solid var(--border2);background:var(--s2);color:var(--text);border-radius:12px;padding:0 13px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
 .gt-orden.on{border-color:var(--bonif);color:var(--bonif)}
 #tj-buscar-resultado:not(:empty){margin-top:10px}
@@ -1751,12 +1772,7 @@ button[style*="background: var(--green)"]{
   </div>
 
   <!-- KPIs flujo -->
-  <div class="kg">
-    <div class="kpi" style="--kc:var(--green)"><div class="kl">Ingresos</div><div class="kv pos" id="fk-ing">$0</div><div class="ks">planificados</div></div>
-    <div class="kpi" style="--kc:var(--red)"><div class="kl">Gastos reales</div><div class="kv neg" id="fk-gas">$0</div><div class="ks">cargados en ＋</div></div>
-    <div class="kpi" style="--kc:var(--yellow)"><div class="kl">Vs presupuesto</div><div class="kv" id="fk-dif">$0</div><div class="ks">diferencia</div></div>
-    <div class="kpi" style="--kc:var(--blue)"><div class="kl">Neto libre</div><div class="kv" id="fk-neto">$0</div><div class="ks">ing − gastos − inv</div></div>
-  </div>
+  <div class="gt-hero" id="flujo-hero"></div>
 
   <!-- Barras presup vs real -->
   <div class="card" style="margin-bottom:14px">
@@ -1767,12 +1783,7 @@ button[style*="background: var(--green)"]{
   <!-- Tabla detalle -->
   <div class="card" style="margin-bottom:14px">
     <div class="ct">Detalle por categoría</div>
-    <div style="overflow-x:auto">
-      <table class="tbl">
-        <thead><tr><th>Categoría</th><th style="text-align:right">Presupuestado</th><th style="text-align:right">Real</th><th style="text-align:right">Diferencia</th><th style="text-align:right">%</th></tr></thead>
-        <tbody id="flujo-tbody"></tbody>
-      </table>
-    </div>
+    <div id="flujo-tbody"></div>
   </div>
 
   <!-- REASIGNAR PARTIDAS -->
@@ -1987,17 +1998,11 @@ button[style*="background: var(--green)"]{
 <div class="page" id="page-cuentas">
 
   <!-- KPIs -->
-  <div class="kg kg2" style="margin-bottom:16px">
-    <div class="kpi" style="--kc:var(--green)">
-      <div class="kl">Total ARS</div>
-      <div class="kv pos" id="ct-total-ars">$0</div>
-      <div class="ks">todas las cuentas ARS</div>
-    </div>
-    <div class="kpi" style="--kc:var(--yellow)">
-      <div class="kl">Total USD</div>
-      <div class="kv" style="color:var(--yellow)" id="ct-total-usd">U$S 0</div>
-      <div class="ks">todas las cuentas USD</div>
-    </div>
+  <div class="gt-hero">
+    <div class="gt-hero-t">En tus cuentas</div>
+    <div class="gt-hero-n" id="ct-total-ars">$0</div>
+    <div class="gt-hero-usd" id="ct-total-usd">U$S 0</div>
+    <div id="ct-por-tipo"></div>
   </div>
 
   <!-- ESTADO DE CUENTA (se abre al tocar ▤ en una cuenta) -->
@@ -2830,7 +2835,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.0</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.1</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4711,16 +4716,25 @@ function renderFlujo() {
   }
 
   // KPIs
-  const setK = (id, v, cls) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = fmt(v);
-    if (cls) el.className = 'kv ' + (v >= 0 ? 'pos' : 'neg');
-  };
-  setK('fk-ing',  ingMostrado);
-  setK('fk-gas',  realTotal);
-  setK('fk-dif',  -dif, true);
-  setK('fk-neto', neto, true);
+  const heroF = document.getElementById('flujo-hero');
+  if (heroF) {
+    const uso = pt.gastos > 0 ? realTotal / pt.gastos * 100 : 0;
+    const pasado = pt.gastos > 0 && dif > 0;
+    const sg = v => (v < 0 ? '−' : '') + fmt(v);
+    heroF.innerHTML = `
+      <div class="gt-hero-t">Gastaste en ${label || mesLabel(mes)}</div>
+      <div class="gt-hero-n">${fmt(realTotal)}</div>
+      ${pt.gastos > 0 ? `
+        <div class="fl-prog"><i style="width:${Math.min(uso, 100).toFixed(1)}%;background:${pasado ? '#fb7185' : uso > 85 ? '#fcd34d' : '#4ade80'}"></i></div>
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-sm)">
+          <span>${Math.round(uso)}% de ${fmt(pt.gastos)}</span>
+          <b>${pasado ? 'Te pasaste ' : 'Te quedan '}${fmt(dif)}</b>
+        </div>` : '<div class="gt-hero-t">Sin presupuesto cargado este mes</div>'}
+      <div class="fl-dos">
+        <div><span>Ingresos previstos</span><b>${fmt(ingMostrado)}</b></div>
+        <div><span>Neto libre</span><b style="color:${neto < 0 ? '#fda4af' : '#86efac'}">${sg(neto)}</b></div>
+      </div>`;
+  }
 
   // Barras presupuestado vs real
   const realFijosTotal = plan.fijos.reduce((s,r) => s + (realTotals[r.l] || 0), 0);
@@ -4773,21 +4787,16 @@ function renderFlujo() {
   const unmatchedCats = Object.keys(realTotals).filter(c => !planMap[c]);
 
   const renderRow = (cat, pv, rv, isAuto, isUnmatched, ajuste, pvOriginal) => {
-    const df  = rv - pv;
-    const pct = pv > 0 ? (rv/pv*100).toFixed(0) : '—';
-    const isFijo = fijoSet.has(cat);
-    const color = isUnmatched ? P.yellow :
-                  pv > 0 && rv > pv * 1.05 ? P.red :
-                  rv > 0 ? P.green : 'var(--muted)';
-    const badge = isAuto      ? ' <span style="font-size:var(--fs-xs);color:var(--muted);background:var(--s3);padding:1px 5px;border-radius:3px">auto</span>' :
-                  isUnmatched ? ' <span style="font-size:var(--fs-xs);color:var(--yellow);background:rgba(251,191,36,.1);padding:1px 5px;border-radius:3px" title="Suma al total de gastos pero no tiene categoría en el presupuesto">⚠ sin presup</span>' : '';
-    return `<tr>
-      <td>${cat}${badge}${ajuste ? ` <span style="font-size:var(--fs-xs);color:var(--blue);background:rgba(56,189,248,.1);padding:1px 5px;border-radius:3px" title="Reasignado: plan original ${fmt(pvOriginal)}">⇄ ${ajuste > 0 ? '+' : ''}${fmt(ajuste)}</span>` : ''}</td>
-      <td style="text-align:right;color:var(--muted)">${pv > 0 ? fmt(pv) : '—'}</td>
-      <td style="text-align:right;color:${color}">${fmt(rv)}</td>
-      <td style="text-align:right;color:${color}">${pv > 0 ? (df>0?'+':'')+fmt(df) : '—'}</td>
-      <td style="text-align:right;color:${pct==='—'?'var(--muted)':parseInt(pct)>100?P.red:P.green}">${pct}${pct!=='—'?'%':''}</td>
-    </tr>`;
+    const df = rv - pv, esFijo = fijoSet.has(cat), pasado = pv > 0 && rv > pv * 1.05;
+    const col = isUnmatched ? ['#b45309', '#f59e0b'] : pasado ? ['#be123c', '#fb7185'] : esFijo ? ['#0369a1', '#38bdf8'] : ['#0f766e', '#2dd4bf'];
+    const detalle = isUnmatched ? 'Sin presupuesto'
+      : df > 0.5 ? `Te pasaste ${fmt(df)}` : df < -0.5 ? `Quedan ${fmt(df)}` : 'Justo en el presupuesto';
+    return `<div class="fl-cat">
+      <div class="fl-cat-t"><span class="gt-per-n">${cat}</span><span class="gt-per-v">${rv < 0 ? '−' : ''}${fmt(rv)}</span></div>
+      ${pv > 0 ? `<div class="gt-cat-b" style="height:7px"><i style="width:${Math.max(Math.min(rv / pv * 100, 100), rv > 0 ? 2 : 0).toFixed(1)}%;background:linear-gradient(90deg,${col.join(',')})"></i></div>` : ''}
+      <div class="fl-cat-t gt-per-s"><span style="${pasado || isUnmatched ? `color:${isUnmatched ? 'var(--orange)' : 'var(--red)'};font-weight:700` : ''}">${detalle}${ajuste ? ` · <span style="color:var(--blue)" title="Plan original ${fmt(pvOriginal)}">⇄ ${ajuste > 0 ? '+' : '−'}${fmt(ajuste)}</span>` : ''}</span>
+        <span>${pv > 0 ? `${Math.round(rv / pv * 100)}% de ${fmt(pv)}` : ''}</span></div>
+    </div>`;
   };
 
   // Ajustes por reasignación: se suman al presupuesto mostrado, dejando el plan original
@@ -4814,15 +4823,14 @@ function renderFlujo() {
     if (rb && rb.style.display !== 'none' && typeof renderReasignar === 'function') renderReasignar();
   }, 0);
 
-  document.getElementById('flujo-tbody').innerHTML = filasData
-    .map(f => renderRow(f.cat, f.pv, f.rv, f.isAuto, f.isUnmatched, f.ajuste, f.pvOriginal))
-    .join('') +
-  `<tr style="border-top:2px solid var(--border2);background:var(--s2)">
-    <td style="font-family:var(--fh);font-weight:700;font-size:var(--fs-md);color:var(--text)">TOTAL GASTOS</td>
-    <td style="text-align:right;font-weight:700;color:var(--muted2)">${fmt(pt.gastos)}</td>
-    <td style="text-align:right;font-weight:700;color:var(--red)">${fmt(Object.values(realTotals).reduce((s,v)=>s+v,0))}</td>
-    <td></td><td></td>
-  </tr>` || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">Sin gastos registrados — usá ＋ Cargar</td></tr>';
+  const fila = f => renderRow(f.cat, f.pv, f.rv, f.isAuto, f.isUnmatched, f.ajuste, f.pvOriginal);
+  const conGasto = filasData.filter(f => f.rv !== 0), sinGasto = filasData.filter(f => f.rv === 0 && f.pv > 0).sort((a, b) => b.pv - a.pv);
+  document.getElementById('flujo-tbody').innerHTML =
+    (conGasto.length ? conGasto.map(fila).join('') : '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos registrados. Usá ＋ para cargar.</div>') +
+    (sinGasto.length ? `<details class="fl-sin" ${window._flSinAbierto ? 'open' : ''} ontoggle="window._flSinAbierto=this.open">
+      <summary>Sin gastos todavía (${sinGasto.length}) <b>${fmt(sinGasto.reduce((s, f) => s + f.pv, 0))}</b></summary>
+      ${sinGasto.map(f => `<div class="fl-cat-t" style="padding:8px 0;font-size:var(--fs-sm)"><span>${f.cat}</span><span style="color:var(--muted)">${fmt(f.pv)}</span></div>`).join('')}
+    </details>` : '');
 
   // Transacciones del mes
   const txs = getTxs(mes);
@@ -7663,6 +7671,100 @@ function setOrdenGastosTarjeta(modo) {
   renderGastosTarjetas();
 }
 
+// ── Compras en cuotas repetidas ──
+// Junta las cuotas por compra y busca dos series que sean la misma: misma tarjeta, misma cantidad
+// de cuotas, mismo importe y que arranquen en el mismo mes. No borra nada sola.
+function seriesDeCuotas() {
+  const cierreDe = {};
+  agruparGastosPorPeriodo().forEach(gr => { if (!gr.esEsperando && !gr.esHuerfano) gr.gastos.forEach(g => { cierreDe[g.id] = gr.cierre; }); });
+  const conc = DB.get('tarjetas_conciliadas', {});
+  const series = {};
+  getGastosTarjetas().forEach(g => {
+    const c = concilNumeroCuota(g.tipo);
+    if (!c || !(parseFloat(g.monto) > 0)) return;
+    const base = /^(gt_\d+)/.exec(String(g.id || ''));
+    const concepto = String(g.tipo).replace(/\s*\(cuota[^)]*\)/i, '').trim();
+    const key = g.compraId || ((base ? base[1] : g.id) + '|' + concepto + '|' + g.tarjetaId);
+    const s = series[key] || (series[key] = { key, concepto, nombre: g.servicio || g.nota || '', total: c.total, monto: parseFloat(g.monto), moneda: g.moneda || 'ARS', tarjetaId: g.tarjetaId, fecha: g.fechaCompra || g.fecha, quien: g.gastoDe || g.cargadoPor, ts: g.ts || 0, cuotas: [] });
+    const cierre = cierreDe[g.id] || null;
+    s.cuotas.push({ id: g.id, n: c.n, cierre, conciliada: !!(cierre && conc[g.tarjetaId + '|' + cierre]) });
+    // Mes en que habría caído la cuota 0: sirve para saber si dos series arrancan juntas
+    if (cierre && s.arranque === undefined) s.arranque = +cierre.slice(0, 4) * 12 + +cierre.slice(5, 7) - c.n;
+  });
+  Object.values(series).forEach(s => s.cuotas.sort((a, b) => a.n - b.n));
+  return Object.values(series);
+}
+
+function comprasRepetidas() {
+  const ignoradas = new Set(DB.get('compras_no_repetidas', []));
+  const ss = seriesDeCuotas(), pares = [], usadas = new Set();
+  ss.forEach((a, i) => ss.slice(i + 1).forEach(b => {
+    if (usadas.has(a.key) || usadas.has(b.key)) return;
+    if (a.tarjetaId !== b.tarjetaId || a.total !== b.total || a.moneda !== b.moneda || Math.abs(a.monto - b.monto) > 1) return;
+    if (ignoradas.has([a.key, b.key].sort().join('~'))) return;
+    const dias = Math.abs(new Date(a.fecha) - new Date(b.fecha)) / 86400000;
+    const juntas = a.arranque !== undefined && b.arranque !== undefined ? Math.abs(a.arranque - b.arranque) <= 1 : dias <= 5;
+    // Con comercio en las dos tiene que ser el mismo; si a una le falta, queda como "puede ser"
+    const segura = a.nombre && b.nombre ? concilParecido(a.nombre, b.nombre) : (dias <= 5 && a.concepto === b.concepto);
+    if (a.nombre && b.nombre && !segura) return;
+    if (segura ? !(dias <= 5 || juntas) : !juntas || !(a.arranque !== undefined && b.arranque !== undefined)) return;
+    usadas.add(a.key); usadas.add(b.key);
+    // Sobra la que menos cuotas tiene en resúmenes conciliados; si empatan, la más nueva
+    const nc = s => s.cuotas.filter(c => c.conciliada).length;
+    const [queda, sobra] = nc(a) !== nc(b) ? (nc(a) > nc(b) ? [a, b] : [b, a])
+      : a.cuotas.length !== b.cuotas.length ? (a.cuotas.length > b.cuotas.length ? [a, b] : [b, a])
+      : (a.ts <= b.ts ? [a, b] : [b, a]);
+    pares.push({ queda, sobra, segura });
+  }));
+  return pares;
+}
+
+let _repetidas = [];
+function htmlComprasRepetidas() {
+  _repetidas = comprasRepetidas();
+  if (!_repetidas.length) return '';
+  const nom = s => String(s.nombre || s.concepto).replace(/^(MERPAGO|OPENPAY)\*/i, '').replace(/\s+\d{1,2}\/\d{1,2}$/, '');
+  const rango = s => { const n = s.cuotas.map(c => c.n); return n.length > 1 ? `cuotas ${n[0]} a ${n[n.length - 1]}` : `cuota ${n[0]}`; };
+  return `<div class="card gt-rep">
+    <div class="ct" style="margin-bottom:4px">Compras en cuotas repetidas</div>
+    ${_repetidas.map((p, i) => `
+      <div class="gt-rep-f">
+        <div style="font-weight:700">${nom(p.queda)}${nom(p.queda) !== nom(p.sobra) ? ` y ${nom(p.sobra)}` : ''}</div>
+        <div class="gt-per-s">${gtMontoTxt(p.queda)} en ${p.queda.total} cuotas. ${p.segura ? 'Está cargada dos veces.' : 'Coinciden en importe, cuotas y mes: puede ser la misma.'}</div>
+        <div class="gt-per-s">Sobraría: ${nom(p.sobra)}, ${rango(p.sobra)}</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="gt-rep-b on" onclick="borrarCompraRepetida(${i})">Borrar la repetida</button>
+          <button type="button" class="gt-rep-b" onclick="noEsRepetida(${i})">Son distintas</button>
+        </div>
+      </div>`).join('')}
+  </div>`;
+}
+
+async function borrarCompraRepetida(i) {
+  const p = _repetidas[i];
+  if (!p) return;
+  const dma = f => f ? f.split('-').reverse().map((x, k) => k === 2 ? x.slice(2) : x).join('/') : null;
+  const borrar = p.sobra.cuotas.filter(c => !c.conciliada), fijas = p.sobra.cuotas.length - borrar.length;
+  if (!borrar.length) { showToast('Todas sus cuotas están en resúmenes conciliados: no la toco', P.yellow); return; }
+  const lista = borrar.slice(0, 6).map(c => `· cuota ${c.n}/${p.sobra.total} — ${c.cierre ? 'resumen del ' + dma(c.cierre) : 'sin período todavía'}`).join('\n');
+  const ok = await appConfirm(`Se borra${borrar.length > 1 ? 'n' : ''} ${borrar.length} cuota${borrar.length > 1 ? 's' : ''} de ${gtMontoTxt(p.sobra)} de "${p.sobra.nombre || p.sobra.concepto}":\n\n${lista}${borrar.length > 6 ? `\n· y ${borrar.length - 6} más` : ''}\n\nLa otra compra queda como está.${fijas ? `\n\n${fijas} cuota${fijas > 1 ? 's' : ''} en resúmenes conciliados no se toca${fijas > 1 ? 'n' : ''}.` : ''}`);
+  if (!ok) return;
+  const ids = new Set(borrar.map(c => c.id));
+  saveGastosTarjetas(getGastosTarjetas().filter(g => !ids.has(g.id)));
+  ids.forEach(id => { gtEditAbiertos.delete(id); if (window.cfEliminarGastoFirestore) window.cfEliminarGastoFirestore(id); });
+  if (fijas) marcarNoRepetida(p); // lo conciliado queda: que no vuelva a avisar
+  renderGastosTarjetas();
+  showToast(`✓ Borré ${ids.size} cuota${ids.size > 1 ? 's' : ''} repetida${ids.size > 1 ? 's' : ''}`);
+}
+function marcarNoRepetida(p) {
+  DB.set('compras_no_repetidas', [...new Set([...DB.get('compras_no_repetidas', []), [p.queda.key, p.sobra.key].sort().join('~')])]);
+}
+function noEsRepetida(i) {
+  if (!_repetidas[i]) return;
+  marcarNoRepetida(_repetidas[i]);
+  renderGastosTarjetas();
+}
+
 function renderGastosTarjetas() {
   const el = document.getElementById('tarjetas-periodos-list');
   if (!el) return;
@@ -7760,7 +7862,7 @@ function renderGastosTarjetas() {
       <div class="gt-hero-n">${gtMontoTxt({ monto: totalEsteMesARS })}</div>
       ${totalEsteMesUSD > 0 ? `<div class="gt-hero-usd">+ U$S ${Number(totalEsteMesUSD).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
       ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${Number(totalFuturoUSD).toFixed(2)}` : ''}</b></div>` : ''}
-    </div>` + renderTotalesPorPersona(gruposEsteMes);
+    </div>` + htmlComprasRepetidas() + renderTotalesPorPersona(gruposEsteMes);
 
   const esteMesHtml = gruposEsteMes.length > 0
     ? gruposEsteMes.map(grupo => renderTarjetaCard(grupo, conciliaciones, true)).join('')
@@ -8285,6 +8387,35 @@ function refrescarTrasPagoTc() {
 }
 
 // ── Períodos futuros: agrupados por mes de cierre, colapsados, solo total (sin desglose línea por línea) ──
+function htmlEsperaPorCompra(grupo, fila) {
+  const compras = {};
+  grupo.gastos.forEach(g => {
+    const k = g.compraId || g.id;
+    (compras[k] = compras[k] || []).push(g);
+  });
+  const n = g => (concilNumeroCuota(g.tipo) || {}).n || 0;
+  const suma = l => l.reduce((s, g) => s + (parseFloat(g.monto) || 0), 0);
+  return Object.entries(compras).sort((a, b) => suma(b[1]) - suma(a[1])).map(([k, l]) => {
+    l.sort((a, b) => n(a) - n(b));
+    const g = l[0], c = concilNumeroCuota(g.tipo);
+    const quien = g.gastoDe || g.cargadoPor || '';
+    const col = PERSONAS_GT[quien] || ['#b45309', '#f59e0b'];
+    const id = 'cmp_' + String(k).replace(/[^\w]/g, '_');
+    const nombre = String(g.servicio || g.nota || g.tipo).replace(/\s*\(cuota[^)]*\)/i, '').replace(/^(MERPAGO|OPENPAY)\*/i, '').replace(/\s+\d{1,2}\/\d{1,2}$/, '');
+    const t = m => gtMontoTxt({ monto: m, moneda: g.moneda });
+    const abierto = gtFuturosAbiertos.has(id);
+    return `
+      <button type="button" class="gt-per" onclick="toggleFuturoMes('${id}')">
+        <span class="gt-av" style="width:34px;height:34px;font-size:.95rem;background:linear-gradient(135deg,${col.join(',')})">${quien.charAt(0).toUpperCase() || '?'}</span>
+        <span class="gt-per-m"><span class="gt-per-n" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nombre}</span>
+          <span class="gt-per-s">${l.length > 1 ? `Faltan ${l.length}: ${n(l[0])} a ${n(l[l.length - 1])} de ${c ? c.total : '?'}` : `Falta la ${c ? c.n + ' de ' + c.total : 'última'}`}</span></span>
+        <span class="gt-per-r"><span class="gt-per-v">${t(suma(l))}</span>${l.length > 1 ? `<span class="gt-per-s">${t(g.monto)} c/u</span>` : ''}</span>
+        <span class="gt-per-c" id="icon-${id}">${abierto ? '▼' : '▶'}</span>
+      </button>
+      <div id="${id}" style="display:${abierto ? 'block' : 'none'};padding:0 0 8px 12px;border-left:3px solid ${col[0]}">${l.map(x => fila(grupo, x)).join('')}</div>`;
+  }).join('');
+}
+
 function renderFuturosAgrupados(gruposFuturos) {
   if (gruposFuturos.length === 0) return '';
 
@@ -8301,16 +8432,20 @@ function renderFuturosAgrupados(gruposFuturos) {
     porMes[mes].grupos.push(grupo);
   });
 
-  const mesesOrdenados = Object.keys(porMes).sort();
+  // Lo que espera período va al final: es lo más lejano
+  const espera = m => porMes[m].grupos.some(gr => gr.esEsperando) ? 1 : 0;
+  const mesesOrdenados = Object.keys(porMes).sort((a, b) => espera(a) - espera(b) || a.localeCompare(b));
+  const maxFuturo = Math.max(1, ...mesesOrdenados.filter(m => !espera(m)).map(m => porMes[m].totalARS));
   const filas = mesesOrdenados.map(mes => {
     const d = porMes[mes];
-    const label = new Date(mes + '-01T00:00:00').toLocaleDateString('es-AR', {month:'long', year:'numeric'});
+    const esEspera = d.grupos.some(gr => gr.esEsperando);
+    const label = esEspera ? 'Más adelante' : new Date(mes + '-01T00:00:00').toLocaleDateString('es-AR', {month:'long', year:'numeric'});
     const totalLabel = d.totalUSD > 0
       ? (d.totalARS > 0 ? `${fmt(d.totalARS)} · U$S ${Number(d.totalUSD).toFixed(2)}` : `U$S ${Number(d.totalUSD).toFixed(2)}`)
       : fmt(d.totalARS);
     const safeId = 'fut_' + mes.replace('-','_');
     // Gastos individuales con editor
-    const gastosHtml = d.grupos.map(grupo => grupo.gastos.map(g => {
+    const filaFuturo = (grupo, g) => {
       const esUSD = g.moneda === 'USD';
       const montoDisplay = gtMontoTxt(g);
       return `
@@ -8340,17 +8475,23 @@ function renderFuturosAgrupados(gruposFuturos) {
           </div>
         </div>
       </div>`;
-    }).join('')).join('');
+    };
+    // Las que esperan período se juntan por compra: una línea con lo que falta, no una por cuota
+    const gastosHtml = d.grupos.map(grupo => grupo.esEsperando
+      ? htmlEsperaPorCompra(grupo, filaFuturo)
+      : grupo.gastos.map(g => filaFuturo(grupo, g)).join('')).join('');
+    const ancho = Math.max(d.totalARS, 0) / maxFuturo * 100;
 
     return `
     <div style="border-bottom:1px solid var(--border)">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;cursor:pointer" onclick="toggleFuturoMes('${safeId}')">
-        <div>
-          <div style="font-size:var(--fs-sm);font-weight:600;text-transform:capitalize">${label}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${[...d.tarjetas].join(', ')}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;cursor:pointer" onclick="toggleFuturoMes('${safeId}')">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:var(--fs-md);font-weight:700" class="gt-mes">${label}</div>
+          <div class="gt-per-s">${esEspera ? 'Cuotas sin período configurado todavía' : [...d.tarjetas].join(', ')}</div>
+          ${esEspera ? '' : `<div class="gt-cat-b" style="margin-top:6px"><i style="width:${Math.max(ancho, 2).toFixed(1)}%;background:linear-gradient(90deg,#0b2545,#0f5e7d)"></i></div>`}
         </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          <div style="font-size:var(--fs-sm);font-weight:700;color:var(--muted2)">${totalLabel}</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <div class="gt-per-v">${totalLabel}</div>
           <span id="icon-${safeId}" style="color:var(--muted);font-size:var(--fs-sm)">${gtFuturosAbiertos.has(safeId) ? '▼' : '▶'}</span>
         </div>
       </div>
@@ -8495,12 +8636,12 @@ function renderCuentas() {
       const colorMap = { banco:'var(--blue)', billetera:'var(--purple)', efectivo:'var(--green)', fci:'var(--yellow)', cripto:'var(--orange)' };
       const color = colorMap[ct.tipo] || 'var(--muted2)';
       const saldoFmt = fmtSaldo(ct.saldo, ct.moneda);
-      const saldoColor = Math.abs(ct.saldo) < 0.005 ? 'var(--muted)' : ct.saldo > 0 ? 'var(--green)' : 'var(--red)';
+      const saldoColor = Math.abs(ct.saldo) < 0.005 ? 'var(--muted)' : ct.saldo > 0 ? 'var(--text)' : 'var(--red)';
       const tipoOpts = [
-        ['banco','BANCO'], ['billetera','BILLETERA'], ['efectivo','EFECTIVO'], ['fci','FCI / FONDO'], ['cripto','CRIPTO']
+        ['banco','Banco'], ['billetera','Billetera'], ['efectivo','Efectivo'], ['fci','FCI / Fondo'], ['cripto','Cripto']
       ];
       const tipoLabel = (tipoOpts.find(([v]) => v === ct.tipo) || ['', ct.tipo || '—'])[1];
-      const badge = bancoBadge(ct.nombre, 32);
+      const badge = bancoBadge(ct.nombre, 40);
       const abierta = cuentasAbiertas.has(i);
       return `
       <div style="padding:13px 0;border-bottom:1px solid var(--border)">
@@ -8513,7 +8654,7 @@ function renderCuentas() {
               <span style="width:6px;height:6px;border-radius:2px;background:${color};flex-shrink:0"></span>${tipoLabel} · ${ct.moneda}
             </div>
           </div>
-          <div style="font-family:var(--fh);font-weight:700;font-size:1.05rem;color:${saldoColor};flex-shrink:0;white-space:nowrap">${saldoFmt}</div>
+          <div class="gt-per-v" style="color:${saldoColor};flex-shrink:0;white-space:nowrap">${saldoFmt}</div>
           <span style="color:var(--muted2);font-size:var(--fs-xs);flex-shrink:0">${abierta ? '▾' : '▸'}</span>
           <button onclick="event.stopPropagation();abrirEstadoCuenta('${ct.nombre.replace(/'/g, "\\'")}')" style="background:none;border:none;color:${cuentaDetalle===ct.nombre?'var(--blue)':'var(--muted)'};cursor:pointer;font-size:var(--fs-md);padding:2px 4px;flex-shrink:0" title="Ver movimientos y saldo">&#9636;</button>
           ${cuentasEditMode ? `<button onclick="eliminarCuenta(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:1rem;padding:2px 0 2px 2px;flex-shrink:0" title="Eliminar cuenta">✕</button>` : ''}
@@ -8545,7 +8686,16 @@ function renderCuentas() {
   const arsEl = document.getElementById('ct-total-ars');
   const usdEl = document.getElementById('ct-total-usd');
   if (arsEl) arsEl.textContent = fmtSaldo(totalARS, 'ARS');
-  if (usdEl) usdEl.textContent = fmtUsd(totalUSD);
+  if (usdEl) usdEl.textContent = '+ ' + fmtUsd(totalUSD);
+  const tipoEl = document.getElementById('ct-por-tipo');
+  if (tipoEl) {
+    // Solo pesos: los dólares ya están arriba y no se mezclan
+    const T = [['banco', 'Bancos', '#38bdf8'], ['billetera', 'Billeteras', '#c084fc'], ['efectivo', 'Efectivo', '#4ade80'], ['fci', 'FCI', '#fcd34d'], ['cripto', 'Cripto', '#fb923c']]
+      .map(([t, l, c]) => ({ l, c, v: cuentas.filter(x => x.tipo === t && x.moneda === 'ARS').reduce((s, x) => s + x.saldo, 0) })).filter(x => Math.abs(x.v) >= 0.5);
+    tipoEl.innerHTML = T.length > 1 ? `
+      <div class="gt-barra" style="margin:14px 0 10px">${T.filter(x => x.v > 0).map(x => `<span style="flex:${x.v.toFixed(2)} 1 0;background:${x.c}"></span>`).join('')}</div>
+      <div class="ct-ley">${T.map(x => `<span><i style="background:${x.c}"></i>${x.l} <b>${fmtSaldo(x.v, 'ARS')}</b></span>`).join('')}</div>` : '';
+  }
 
   // Selectores de transferencia
   ['ct-desde','ct-hacia'].forEach(id => {
