@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.7
+  CL-Finanzas v1.8.8
+  Flujo: el detalle por categoría muestra el desvío contra lo previsto, a cada lado de una línea central.
+  --- v1.8.7 ---
   Dólar: descarta un MEP con compra y venta muy separadas y busca otra fuente; el valor manual se respeta;
   Inversiones dice de dónde sale.
   --- v1.8.6 ---
@@ -161,7 +163,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.7</title>
+<title>CL · Finanzas v1.8.8</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1455,6 +1457,21 @@ button[style*="background: var(--green)"]{
 .fl-cat{padding:11px 0;border-bottom:1px solid var(--border)}
 .fl-cat-t{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .fl-cat .gt-cat-b{margin:5px 0}
+.dv-tot{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.dv-tot>div{background:var(--s2);border-radius:14px;padding:10px 12px}
+.dv-tot span,.dv-tot small{display:block;font-size:var(--fs-xs);color:var(--muted)}
+.dv-tot b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.5rem*var(--fnk,1));line-height:1.2}
+.dv{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 72px;gap:6px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.dv-n{font-weight:700;font-size:var(--fs-sm);line-height:1.25;overflow-wrap:anywhere}
+.dv-b{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-self:stretch;align-items:center}
+.dv-b span{display:flex;align-items:center;align-self:stretch}
+.dv-b span:first-child{justify-content:flex-end;border-right:2px solid var(--border2)}
+.dv-b i{display:block;height:14px;border-radius:0 5px 5px 0}
+.dv-b span:first-child i{border-radius:5px 0 0 5px}
+.dv-v{text-align:right;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.2rem*var(--fnk,1));white-space:nowrap;font-variant-numeric:tabular-nums}
+.dv-h{border-top:none;padding:0 0 4px;font-size:var(--fs-xs);color:var(--muted)}
+.dv-h .dv-b span{border:none;padding:0 5px;white-space:nowrap}
+.dv-sp{display:flex;justify-content:space-between;border-top:1px solid var(--border);padding:12px 0 4px;font-size:var(--fs-sm);font-weight:700;color:var(--orange)}
 .fl-sin summary{padding:13px 0 6px;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--muted);list-style-position:inside}
 .fl-sin summary b{float:right;color:var(--text)}
 .gt-orden{flex-shrink:0;border:1px solid var(--border2);background:var(--s2);color:var(--text);border-radius:12px;padding:0 13px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
@@ -1830,15 +1847,11 @@ button[style*="background: var(--green)"]{
   <!-- KPIs flujo -->
   <div class="gt-hero" id="flujo-hero"></div>
 
-  <!-- Barras presup vs real -->
+  <!-- Desvío por categoría -->
   <div class="card" style="margin-bottom:14px">
-    <div class="ct">Presupuestado vs Real — <span id="flujo-mes-label">Mar 2026</span></div>
+    <div class="ct" style="margin-bottom:8px">Contra lo previsto</div>
+    <span id="flujo-mes-label" hidden></span>
     <div id="flujo-bars"></div>
-  </div>
-
-  <!-- Tabla detalle -->
-  <div class="card" style="margin-bottom:14px">
-    <div class="ct">Detalle por categoría</div>
     <div id="flujo-tbody"></div>
   </div>
 
@@ -2885,7 +2898,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.7</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.8</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4798,41 +4811,8 @@ function renderFlujo() {
   const realFijosTotal = plan.fijos.reduce((s,r) => s + (realTotals[r.l] || 0), 0);
   const realVarsTotal  = plan.vars.reduce((s,r)  => s + (realTotals[r.l] || 0), 0);
 
-  const bars = [
-    { label:'Ingresos',    presup: ingMostrado, real: ingMostrado,    color: P.green  },
-    { label:'Gastos fijos',presup: pt.fijos,    real: realFijosTotal, color: P.blue   },
-    { label:'Variables',   presup: pt.vars_,    real: realVarsTotal,  color: P.orange },
-    { label:'Inversiones', presup: pt.inv,      real: pt.inv,         color: P.purple },
-    { label:'Neto libre',  presup: null,         real: neto,           color: neto >= 0 ? P.green : P.red },
-  ];
-
-  // La escala tiene que contemplar TODAS las barras, planificadas incluidas. Antes salía de
-  // max(ingresos, real): en un mes con plan cargado pero sin ingresos ni movimientos reales
-  // el divisor caía a 1 y las barras de presupuesto se iban a miles de por ciento (quedaban
-  // todas llenas, sin decir nada). Además ahora se acotan las dos, no solo la real.
-  const maxVal = Math.max(
-    ingMostrado, realTotal,
-    ...bars.map(b => Math.abs(b.presup || 0)),
-    ...bars.map(b => Math.abs(b.real   || 0)),
-    1
-  );
-
-  document.getElementById('flujo-bars').innerHTML = bars.map(b => {
-    const pPct = b.presup != null ? Math.min(100, Math.abs(b.presup) / maxVal * 100) : 0;
-    const rPct = Math.min(100, Math.abs(b.real) / maxVal * 100);
-    const rColor = b.label === 'Neto libre' ? (b.real >= 0 ? P.green : P.red) : b.color;
-    return `<div class="pvr-row">
-      <div class="pvr-label">${b.label}</div>
-      <div class="pvr-bars">
-        ${b.presup != null ? `<div class="pvr-bar-wrap"><div class="pvr-bar" style="width:${pPct.toFixed(1)}%;background:${b.color}33;border-right:2px solid ${b.color}"></div></div>` : ''}
-        <div class="pvr-bar-wrap"><div class="pvr-bar" style="width:${rPct.toFixed(1)}%;background:${rColor}55;border-right:2px solid ${rColor}"></div></div>
-      </div>
-      <div class="pvr-vals">${fmt(b.real)}</div>
-      <div class="pvr-pct" style="color:${b.presup > 0 && b.real > b.presup ? P.red : P.green}">
-        ${b.presup > 0 ? Math.round(b.real/b.presup*100)+'%' : '—'}
-      </div>
-    </div>`;
-  }).join('');
+  document.getElementById('flujo-bars').innerHTML = `<div class="dv-tot">${[['Fijos', realFijosTotal, pt.fijos], ['Variables', realVarsTotal, pt.vars_]].map(([l, r, p]) => `
+    <div><span>${l}</span><b>${r < 0 ? '−' : ''}${fmt(r)}</b><small>de ${fmt(p)}</small></div>`).join('')}</div>`;
 
   // Tabla detalle por categoría
   const fijoSet = new Set(plan.fijos.map(r => r.l));
@@ -4843,19 +4823,6 @@ function renderFlujo() {
   // Separate: plan cats (show presup vs real) + unmatched tx cats (show only real, mark as sin presup)
   const planCats     = [...plan.fijos.map(r=>r.l), ...plan.vars.map(r=>r.l)];
   const unmatchedCats = Object.keys(realTotals).filter(c => !planMap[c]);
-
-  const renderRow = (cat, pv, rv, isAuto, isUnmatched, ajuste, pvOriginal) => {
-    const df = rv - pv, esFijo = fijoSet.has(cat), pasado = pv > 0 && rv > pv * 1.05;
-    const col = isUnmatched ? ['#b45309', '#f59e0b'] : pasado ? ['#be123c', '#fb7185'] : esFijo ? ['#0369a1', '#38bdf8'] : ['#0f766e', '#2dd4bf'];
-    const detalle = isUnmatched ? 'Sin presupuesto'
-      : df > 0.5 ? `Te pasaste ${fmt(df)}` : df < -0.5 ? `Quedan ${fmt(df)}` : 'Justo en el presupuesto';
-    return `<div class="fl-cat">
-      <div class="fl-cat-t"><span class="gt-per-n">${cat}</span><span class="gt-per-v">${rv < 0 ? '−' : ''}${fmt(rv)}</span></div>
-      ${pv > 0 ? `<div class="gt-cat-b" style="height:7px"><i style="width:${Math.max(Math.min(rv / pv * 100, 100), rv > 0 ? 2 : 0).toFixed(1)}%;background:linear-gradient(90deg,${col.join(',')})"></i></div>` : ''}
-      <div class="fl-cat-t gt-per-s"><span style="${pasado || isUnmatched ? `color:${isUnmatched ? 'var(--orange)' : 'var(--red)'};font-weight:700` : ''}">${detalle}${ajuste ? ` · <span style="color:var(--blue)" title="Plan original ${fmt(pvOriginal)}">⇄ ${ajuste > 0 ? '+' : '−'}${fmt(ajuste)}</span>` : ''}</span>
-        <span>${pv > 0 ? `${Math.round(rv / pv * 100)}% de ${fmt(pv)}` : ''}</span></div>
-    </div>`;
-  };
 
   // Ajustes por reasignación: se suman al presupuesto mostrado, dejando el plan original
   // intacto por debajo (la fila muestra el original tachado para que se vea el movimiento).
@@ -4881,10 +4848,28 @@ function renderFlujo() {
     if (rb && rb.style.display !== 'none' && typeof renderReasignar === 'function') renderReasignar();
   }, 0);
 
-  const fila = f => renderRow(f.cat, f.pv, f.rv, f.isAuto, f.isUnmatched, f.ajuste, f.pvOriginal);
   const conGasto = filasData.filter(f => f.rv !== 0), sinGasto = filasData.filter(f => f.rv === 0 && f.pv > 0).sort((a, b) => b.pv - a.pv);
+  // Con presupuesto: desvío a cada lado del centro, de lo que más se pasó a lo que más sobró.
+  // Las barras son proporcionales entre sí; las muy chicas tienen un mínimo para que se vean.
+  const conPlan = conGasto.filter(f => f.pv > 0).map(f => ({ ...f, d: f.rv - f.pv })).sort((a, b) => b.d - a.d);
+  const sinPlan = conGasto.filter(f => !(f.pv > 0));
+  const maxDesvio = Math.max(1, ...conPlan.map(f => Math.abs(f.d)));
+  const barraDv = (f, color) => `<i style="width:max(3px,${(Math.abs(f.d) / maxDesvio * 100).toFixed(1)}%);background:${color}"></i>`;
+  const filaDv = f => {
+    const justo = Math.abs(f.d) < 0.5, pasado = f.d > f.pv * 0.05; // hasta 5% no amerita rojo
+    const color = f.d > 0 ? (pasado ? 'linear-gradient(90deg,#be123c,#fb7185)' : '#94a3b8') : 'linear-gradient(90deg,#2dd4bf,#0f766e)';
+    const texto = justo ? 'var(--muted)' : f.d < 0 ? 'var(--bonif)' : pasado ? 'var(--red)' : 'var(--muted)';
+    return `<div class="dv">
+      <div><div class="dv-n">${f.cat}</div><div class="gt-per-s">${f.rv < 0 ? '−' : ''}${fmt(f.rv)} de ${fmt(f.pv)}${f.ajuste ? ` · <span style="color:var(--blue)">⇄ ${f.ajuste > 0 ? '+' : '−'}${fmt(f.ajuste)}</span>` : ''}</div></div>
+      <div class="dv-b"><span>${!justo && f.d < 0 ? barraDv(f, color) : ''}</span><span>${!justo && f.d > 0 ? barraDv(f, color) : ''}</span></div>
+      <b class="dv-v" style="color:${texto}">${justo ? '$0' : (f.d > 0 ? '+' : '−') + fmt(f.d)}</b>
+    </div>`;
+  };
   document.getElementById('flujo-tbody').innerHTML =
-    (conGasto.length ? conGasto.map(fila).join('') : '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos registrados. Usá ＋ para cargar.</div>') +
+    (!conGasto.length ? '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos registrados. Usá ＋ para cargar.</div>' : '') +
+    (conPlan.length ? `<div class="dv dv-h"><span></span><div class="dv-b"><span>${mes >= getCurMes() ? 'Queda' : 'Sobró'}</span><span>Te pasaste</span></div><span></span></div>${conPlan.map(filaDv).join('')}` : '') +
+    (sinPlan.length ? `<div class="dv-sp"><span>Sin presupuesto</span><span>${fmt(sinPlan.reduce((s, f) => s + f.rv, 0))}</span></div>
+      ${sinPlan.map(f => `<div class="fl-cat-t" style="padding:7px 0;font-size:var(--fs-sm)"><span>${f.cat}</span><b>${f.rv < 0 ? '−' : ''}${fmt(f.rv)}</b></div>`).join('')}` : '') +
     (sinGasto.length ? `<details class="fl-sin" ${window._flSinAbierto ? 'open' : ''} ontoggle="window._flSinAbierto=this.open">
       <summary>Sin gastos todavía (${sinGasto.length}) <b>${fmt(sinGasto.reduce((s, f) => s + f.pv, 0))}</b></summary>
       ${sinGasto.map(f => `<div class="fl-cat-t" style="padding:8px 0;font-size:var(--fs-sm)"><span>${f.cat}</span><span style="color:var(--muted)">${fmt(f.pv)}</span></div>`).join('')}
