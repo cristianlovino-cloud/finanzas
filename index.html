@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.6
+  CL-Finanzas v1.8.7
+  Dólar: descarta un MEP con compra y venta muy separadas y busca otra fuente; el valor manual se respeta;
+  Inversiones dice de dónde sale.
+  --- v1.8.6 ---
   Presupuesto e Inversiones con el diseño nuevo. El resultado de la cartera ya no suma el costo de posiciones
   cerradas; las pérdidas muestran el signo menos; los montos aceptan punto o coma como decimal.
   --- v1.8.5 ---
@@ -158,7 +161,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.6</title>
+<title>CL · Finanzas v1.8.7</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2162,7 +2165,7 @@ button[style*="background: var(--green)"]{
     <div class="gt-hero-usd" id="inv-usd-kpi"></div>
     <div id="inv-resultado"></div>
     <div class="gt-hero-f" style="display:flex;justify-content:space-between;gap:10px">
-      <span>Dólar <b id="inv-tc-kpi">$1.250</b> · <a href="#" onclick="event.preventDefault();irATab('config')" style="color:#fff">cambiar</a></span>
+      <span>Dólar <span id="inv-tc-origen"></span> <b id="inv-tc-kpi">$1.250</b> · <a href="#" onclick="event.preventDefault();irATab('config')" style="color:#fff">cambiar</a></span>
       <span id="inv-hora"></span>
     </div>
   </div>
@@ -2836,7 +2839,8 @@ button[style*="background: var(--green)"]{
 
     <div class="card" style="margin-bottom:14px">
       <div class="ct">💱 Tipo de cambio USD/ARS</div>
-      <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px">Usado para convertir posiciones en USD al portafolio en ARS.</p>
+      <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px">Usado para pasar dólares a pesos en Inversiones y en los débitos en dólares.</p>
+      <p id="cfg-tc-origen" style="font-size:var(--fs-sm);margin-bottom:12px"></p>
       <div style="display:flex;gap:8px">
         <input type="number" id="cfg-tc" class="fi" placeholder="1250" style="flex:1">
         <button class="btn btn-g" onclick="saveTc()">Guardar</button>
@@ -2881,7 +2885,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.6</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.7</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -14882,6 +14886,33 @@ function buildDonut() {
 let cotizCache = {};
 let cotizTs = null;
 
+// Elige un dólar confiable. El 24/12/2026 DolarApi publicó un MEP de 1.597 / 1.928,80: con
+// compra y venta tan separadas el precio de venta es una punta vacía, no una cotización.
+function elegirDolar({ bolsa, criptoya, oficial }, ahora = Date.now()) {
+  const n = v => { const x = parseFloat(v); return x > 0 ? x : 0; };
+  const c = n(bolsa && bolsa.compra), v = n(bolsa && bolsa.venta);
+  if (c && v && v >= c && (v - c) / v <= 0.04) return { valor: v, origen: 'MEP' };
+  const al = criptoya && criptoya.mep && criptoya.mep.al30;
+  const punta = al && [al.ci, al['24hs']].find(p => p && n(p.price) && ahora / 1000 - p.timestamp < 7 * 86400);
+  if (punta) return { valor: n(punta.price), origen: 'MEP' };
+  if (n(oficial && oficial.venta)) return { valor: n(oficial.venta), origen: 'oficial' };
+  return null;
+}
+function usarTcAutomatico() {
+  DB.set('tc_manual', false);
+  cotizTs = 0; cotizCache = {};
+  pintarOrigenTc();
+  showToast('Buscando el dólar…');
+  renderInvList();
+}
+function pintarOrigenTc() {
+  const manual = DB.get('tc_manual', false), o = manual ? 'manual' : DB.get('tc_origen', '');
+  const a = document.getElementById('inv-tc-origen'); if (a) a.textContent = o;
+  const b = document.getElementById('cfg-tc-origen');
+  if (b) b.innerHTML = manual ? 'Estás usando un valor puesto a mano. <button type="button" onclick="usarTcAutomatico()" style="background:none;border:none;color:var(--blue);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:6px 0">Volver al automático</button>'
+    : `Se actualiza solo al abrir Inversiones${o ? ` (ahora: dólar ${o})` : ''}. Si guardás un valor acá, se usa ese.`;
+}
+
 async function fetchCotizaciones() {
   const now = Date.now();
   // Cache for 10 minutes
@@ -14924,12 +14955,15 @@ async function fetchCotizaciones() {
   } catch(e) { console.log('CoinGecko error:', e.message); }
 
   try {
-    // Dólar MEP y CCL (DolarApi)
-    const mepRes = await fetch('https://dolarapi.com/v1/dolares/bolsa', {cache:'no-cache'});
-    if (mepRes.ok) {
-      const mep = await mepRes.json();
-      results.MEP = mep.venta;
+    // Dólar MEP (DolarApi, con control) y CCL
+    const traer = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    const bolsa = await traer('https://dolarapi.com/v1/dolares/bolsa');
+    let dolar = elegirDolar({ bolsa });
+    if (!dolar) {
+      const [criptoya, oficial] = await Promise.all([traer('https://criptoya.com/api/dolar'), traer('https://dolarapi.com/v1/dolares/oficial')]);
+      dolar = elegirDolar({ bolsa, criptoya, oficial });
     }
+    if (dolar) { results.MEP = dolar.valor; results._dolarOrigen = dolar.origen; }
     const cclRes = await fetch('https://dolarapi.com/v1/dolares/contadoconliqui', {cache:'no-cache'});
     if (cclRes.ok) {
       const ccl = await cclRes.json();
@@ -15248,7 +15282,8 @@ function renderAnalisisCartera() {
       ${sobreTolerancia
         ? `Tenés ${Math.round(pctAlto*100)}% en riesgo alto y tu límite es 33%. Son ${fmtK(porRiesgo.alto - total*TOLERANCIA_ALTO_RIESGO)} de más.`
         : `Estás dentro de tu límite de 33% en riesgo alto. Te quedan ${fmtK(total*TOLERANCIA_ALTO_RIESGO - porRiesgo.alto)} de margen.`}
-    </div>`;
+    </div>
+    <div class="gt-per-s" style="margin-top:8px">Riesgo alto: acciones de una sola empresa, cripto y ETF de un solo sector o región.</div>`;
 
   // ── Matriz de decisión: riesgo × rendimiento × tamaño de posición ──
   // ROTAR        : alto riesgo + rinde mal + posición CHICA → salida limpia, bajo costo de oportunidad
@@ -15389,6 +15424,7 @@ function pintarHeroInv(invs) {
   poner('inv-total-kpi', fmtK(total));
   poner('inv-usd-kpi', TC > 0 && total > 0 ? '≈ U$S ' + Math.round(total / TC).toLocaleString('es-AR') : '');
   poner('inv-tc-kpi', fmt(TC));
+  pintarOrigenTc();
   // El resultado compara solo lo que tiene costo cargado: sin costo no hay ganancia que medir
   const con = vivas.filter(i => i.costo > 0 && i.ars > 0), costo = suma(con, 'costo'), res = suma(con, 'ars') - costo;
   const sin = vivas.filter(i => i.ars > 0 && !(i.costo > 0)).length;
@@ -15407,6 +15443,7 @@ async function renderInvList() {
 
   // Fetch live prices
   const cotiz = await fetchCotizaciones().catch(() => ({}));
+  if (DB.get('tc_manual', false)) cotiz.MEP = TC;
 
   // Update ARS values from live prices — guardar en DB para que persistan
   let updatedPrices = false;
@@ -15429,8 +15466,10 @@ async function renderInvList() {
     DB.set('inversiones', invs);
   }
 
-  // Update TC from MEP if available
-  if (cotiz.MEP) {
+  // El dólar puesto a mano manda sobre el automático
+  if (DB.get('tc_manual', false)) cotiz.MEP = TC;
+  else if (cotiz.MEP) {
+    DB.set('tc_origen', cotiz._dolarOrigen || 'MEP');
     TC = Math.round(cotiz.MEP);
     DB.set('tc', TC);
     const tcEl = document.getElementById('inv-tc-kpi');
@@ -16702,6 +16741,8 @@ function updatePatrimonio() {
 function saveTc() {
   TC = parseFloat(document.getElementById('cfg-tc').value) || 1250;
   DB.set('tc', TC);
+  DB.set('tc_manual', true);
+  pintarOrigenTc();
   document.getElementById('inv-tc-kpi').textContent = fmt(TC);
   showToast(`✓ TC actualizado: $${TC}/USD`);
 }
@@ -17337,6 +17378,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Load TC
   document.getElementById('cfg-tc').value = TC;
+  pintarOrigenTc();
 
   // ── Build month selectors dynamically ──
   buildMonthSelectors();
