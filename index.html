@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.8
+  CL-Finanzas v1.7.9
+  Conciliación: lee también los PDF de Banco Municipal y Mercado Pago. Ya están las cinco tarjetas.
+  --- v1.7.8 ---
   Conciliación: lee el resumen en PDF de BBVA (Visa y Mastercard) y elige sola la tarjeta del PDF.
   Las devoluciones de percepción (CR.RG) entran como crédito en Impuestos y cargos.
   --- v1.7.7 ---
@@ -137,7 +139,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.8</title>
+<title>CL · Finanzas v1.7.9</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2808,7 +2810,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.8</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.9</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10432,11 +10434,121 @@ function concilParsearPdfBbva(lineas) {
   return { movs, meta };
 }
 
+const MESES_PDF = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+const montoPdf = t => parseFloat(t.replace(/\./g, '').replace(',', '.'));
+const casiIgual = (a, b) => Math.abs(a - b) <= 0.05;
+const personaPdf = n => /\bEMMA\b/i.test(n) ? 'Emma' : /\bLARA\b/i.test(n) ? 'Lara' : 'Cris';
+
+// Resumen de Banco Municipal (Mastercard). Cada renglón trae siempre las dos columnas, $ y U$S.
+// Los cargos vienen sin fecha, en el resumen consolidado: se fechan al cierre.
+function concilParsearPdfMuni(lineas) {
+  const meta = { pdf: true, banco: 'municipal', control: true };
+  const iso = t => { const m = /(\d{2})-([A-Za-z]{3})-(\d{2})\b/.exec(t); return m && MESES_PDF[m[2].toLowerCase()] ? `20${m[3]}-${String(MESES_PDF[m[2].toLowerCase()]).padStart(2, '0')}-${m[1]}` : null; };
+  const cab = lineas.find(l => /Estado de cuenta al:/.test(l.texto));
+  if (cab) meta.cierre = iso(cab.texto);
+
+  const movs = [];
+  let zona = null, desde = 0, ant = null, totales = 0;
+  for (const l of lineas) {
+    const t = l.texto;
+    const m = /^(.*?) ?(-?\d[\d.]*,\d{2}) (-?\d[\d.]*,\d{2})$/.exec(t);
+    if (/^DETALLE DEL MES/.test(t)) { zona = 'detalle'; desde = movs.length; continue; }
+    if (/^(OPCIONES DE FINANCIACION|INFORMACION )/.test(t)) { zona = null; continue; }
+    if (!m) continue;
+    const ars = montoPdf(m[2]), usd = montoPdf(m[3]);
+    if (/^SALDO ANTERIOR/.test(m[1])) { zona = 'consolidado'; ant = [ars, usd]; continue; }
+    if (/^SALDO ACTUAL/.test(m[1]) && zona === 'consolidado') { meta.saldo = ars; meta.saldoUsd = usd; zona = null; continue; }
+    if (!zona) continue;
+    if (zona === 'detalle' && /^TOTAL (TITULAR|ADICIONAL|SOCIO)/.test(m[1])) {
+      const b = movs.slice(desde), quien = personaPdf(m[1]);
+      b.forEach(x => { x.quien = quien; });
+      if (!casiIgual(b.reduce((a, x) => a + x.ars, 0), ars) || !casiIgual(b.reduce((a, x) => a + x.usd, 0), usd)) meta.control = false;
+      desde = movs.length; totales++;
+      continue;
+    }
+    if (/^(TOTAL|SUBTOTAL|SALDO)\b/.test(m[1])) continue;
+    const f = /^\d{2}-[A-Za-z]{3}-\d{2} /.test(m[1]) ? iso(m[1]) : null;
+    if (zona === 'detalle' && !f) continue;
+    let desc = m[1].replace(/^\d{2}-[A-Za-z]{3}-\d{2} /, '').trim();
+    if (zona === 'detalle') desc = desc.replace(/ \d{5,6}$/, '').trim();
+    const pago = zona === 'consolidado' && /\bPAGO\b/i.test(desc);
+    const cargo = zona === 'consolidado' && !pago && !/REINTEGRO|BONIF|PROMO/i.test(desc);
+    if (!desc || (!ars && !usd)) continue;
+    // Un renglón con importe en las dos monedas son dos movimientos: nunca se mezclan
+    [[ars, 0], [0, usd]].filter(x => x[0] || x[1]).forEach(([a, u]) => movs.push({
+      fecha: f || meta.cierre, desc, ars: a, usd: u, cuota: cargo ? null : concilNumeroCuota(desc), pago, cargo,
+    }));
+  }
+  if (movs.length > desde && zona === 'detalle') meta.control = false;
+  if (ant && meta.saldo !== undefined) {
+    if (!casiIgual(ant[0] + movs.reduce((a, x) => a + x.ars, 0), meta.saldo) || !casiIgual(ant[1] + movs.reduce((a, x) => a + x.usd, 0), meta.saldoUsd)) meta.control = false;
+  } else meta.control = false;
+  return { movs: movs.filter(x => x.fecha), meta };
+}
+
+// Resumen de Mercado Pago. Las fechas no traen año ("6/sep"): el del cierre es el último que ya
+// pasó, y un movimiento de un mes posterior al del cierre es del año anterior.
+function concilParsearPdfMp(lineas) {
+  const meta = { pdf: true, banco: 'mp', control: true };
+  const p2 = n => String(n).padStart(2, '0');
+  const c = lineas.map(l => /^Cierre actual (\d{1,2}) de ([a-záéíóú]+)/i.exec(l.texto)).find(Boolean);
+  let anio = +hoyLocal().slice(0, 4), mesC = 12;
+  if (c) {
+    mesC = MESES_PDF[c[2].slice(0, 3).toLowerCase()];
+    if (`${anio}-${p2(mesC)}-${p2(c[1])}` > hoyLocal()) anio--;
+    meta.cierre = `${anio}-${p2(mesC)}-${p2(c[1])}`;
+  }
+  const RE_M = /(-?) ?(US)?\$ (-?\d[\d.]*,\d{2})/g;
+  const montos = t => [...t.matchAll(RE_M)].map(m => ({ usd: !!m[2], v: montoPdf(m[3]) * (m[1] ? -1 : 1) }));
+  const par = t => { const x = montos(t); return [(x.find(m => !m.usd) || { v: 0 }).v, (x.find(m => m.usd) || { v: 0 }).v]; };
+
+  // Portada: los totales contra los que se controla cada sección
+  const impreso = {};
+  const fin = lineas.findIndex(l => /^DETALLE DE MOVIMIENTOS/.test(l.texto));
+  lineas.slice(0, fin < 0 ? 0 : fin).forEach(l => {
+    const k = /^(Saldo del periodo anterior|Consumos|Financiaciones|Impuestos e intereses|Pagos anticipados|Ajustes y devoluciones|Saldo a favor|Total a pagar)\b/i.exec(l.texto);
+    if (k && montos(l.texto).length) impreso[k[1].toLowerCase()] = par(l.texto);
+  });
+
+  const movs = [];
+  let sec = null;
+  for (const l of lineas.slice(Math.max(fin, 0))) {
+    const t = l.texto;
+    if (/^Composici[oó]n del saldo/i.test(t)) { sec = 'anterior'; continue; }
+    const h = /^(Consumos|Financiaciones|Impuestos e intereses|Pagos anticipados|Ajustes y devoluciones)\s*\d?$/i.exec(t);
+    if (h) { sec = h[1].toLowerCase(); continue; }
+    if (/^INFORMACI[OÓ]N ADICIONAL/i.test(t)) break;
+    const f = /^(\d{1,2})\/([a-z]{3}) (.+)$/i.exec(t);
+    if (!sec || sec === 'anterior' || !f || !MESES_PDF[f[2].toLowerCase()]) continue;
+    const x = montos(f[3]);
+    if (!x.length) continue;
+    const mes = MESES_PDF[f[2].toLowerCase()];
+    const desc = f[3].replace(RE_M, '').replace(/ \d{5,}\s*$/, '')
+      .replace(/ (\d{1,2}) de (\d{1,2})\s*$/, (_, a, b) => ` ${p2(a)}/${p2(b)}`).trim();
+    const [ars, usd] = par(f[3]);
+    [[ars, 0], [0, usd]].filter(v => v[0] || v[1]).forEach(([a, u]) => movs.push({
+      fecha: `${mes > mesC ? anio - 1 : anio}-${p2(mes)}-${p2(f[1])}`, desc, ars: a, usd: u, sec,
+      cuota: concilNumeroCuota(desc), pago: sec === 'pagos anticipados', cargo: sec === 'impuestos e intereses',
+    }));
+  }
+  const suma = (k, s) => movs.filter(m => !s || m.sec === s).reduce((a, m) => a + m[k], 0);
+  ['consumos', 'financiaciones', 'impuestos e intereses', 'pagos anticipados', 'ajustes y devoluciones'].forEach(k => {
+    const imp = impreso[k] || [0, 0];
+    if (!casiIgual(suma('ars', k), imp[0]) || !casiIgual(suma('usd', k), imp[1])) meta.control = false;
+  });
+  const ant = impreso['saldo del periodo anterior'] || [0, 0], tot = impreso['total a pagar'], favor = impreso['saldo a favor'] || [0, 0];
+  if (tot && impreso.consumos) {
+    meta.saldo = tot[0] || favor[0]; meta.saldoUsd = tot[1] || favor[1];
+    if (!casiIgual(ant[0] + suma('ars'), meta.saldo) || !casiIgual(ant[1] + suma('usd'), meta.saldoUsd)) meta.control = false;
+  } else meta.control = false;
+  return { movs, meta };
+}
+
 // El PDF dice de qué tarjeta es: si estaba elegida otra, se cambia sola
 function concilElegirTarjetaPdf(meta) {
   const sel = document.getElementById('concil-tarjeta');
-  const sirve = t => (meta.banco === 'bbva' ? /bbva/i : /bsf|santa\s*fe/i).test(t.nombre)
-    && (meta.red === 'master' ? /master/i : /visa/i).test(t.nombre);
+  const sirve = t => bancoDe(t.nombre).key === meta.banco
+    && (meta.banco !== 'bbva' && meta.banco !== 'bsf' || (meta.red === 'master' ? /master/i : /visa/i).test(t.nombre));
   const cand = getTarjetas().filter(sirve);
   if (cand.length !== 1 || sel.value === cand[0].id) return;
   sel.value = cand[0].id;
@@ -10453,9 +10565,13 @@ async function concilLeerArchivo(input) {
   try {
     if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
       const lineas = await concilLineasPdf(await file.arrayBuffer());
-      const esBbva = lineas.some(l => /BBVA Argentina/i.test(l.texto));
-      const { movs, meta } = esBbva ? concilParsearPdfBbva(lineas) : concilParsearPdf(lineas);
-      if (!movs.length) { cont.innerHTML = '<div style="color:var(--red);font-size:var(--fs-sm)">No pude leer los consumos de ese PDF. Por ahora leo los resúmenes de BSF y BBVA; si es de otra tarjeta, pasámelo y lo sumo.</div>'; return; }
+      const dice = re => lineas.some(l => re.test(l.texto));
+      const lector = dice(/BBVA Argentina/i) ? concilParsearPdfBbva
+        : dice(/Entidad 33-99918181-9|BMROS\.COM/i) ? concilParsearPdfMuni
+        : dice(/Mercado ?Pago/i) && dice(/Este es tu resumen de/i) ? concilParsearPdfMp
+        : concilParsearPdf;
+      const { movs, meta } = lector(lineas);
+      if (!movs.length) { cont.innerHTML = '<div style="color:var(--red);font-size:var(--fs-sm)">No pude leer los consumos de ese PDF. Leo los resúmenes de BSF, BBVA, Municipal y Mercado Pago. Si es de uno de esos, puede que el banco haya cambiado el diseño: pasámelo y lo ajusto.</div>'; return; }
       concilElegirTarjetaPdf(meta);
       concilCruzar(movs, meta);
       return;
@@ -10532,7 +10648,8 @@ function bonifComercio(desc) {
 
 // Cualquier otro crédito que no sea el pago del resumen (ni un saldo) es una anulación o devolución
 function esAnulacionBanco(m) {
-  return !esBonifBanco(m.desc) && (m.ars < 0 || m.usd < 0) && !/\bpagos?\b|\bsaldo\b/i.test(m.desc);
+  if (esBonifBanco(m.desc) || !(m.ars < 0 || m.usd < 0)) return false;
+  return typeof m.pago === 'boolean' ? !m.pago : !/\bpagos?\b|\bsaldo\b/i.test(m.desc); // el PDF ya dice cuál es pago
 }
 
 function concilCruzarBonif(movs, app, actual, tarjetaId) {
@@ -10597,7 +10714,7 @@ function concilCruzarBonif(movs, app, actual, tarjetaId) {
       orig = gastos.filter(g => (g.moneda === 'USD') === b.esUsd && Math.abs(g.monto + b.m) <= 0.6 && dias(g.fechaCompra || g.fecha, b.fecha) <= 30)
         .sort((x, y) => dias(x.fechaCompra || x.fecha, b.fecha) - dias(y.fechaCompra || y.fecha, b.fecha))[0] || orig;
       // Va en la misma categoría que la compra, así esa categoría queda neta
-      b.tipo = b.cargo ? 'Impuestos y cargos' : orig ? String(orig.tipo || '').replace(/\s*\(cuota[^)]*\)/i, '').trim() : null;
+      b.tipo = b.cargo ? 'Impuestos y cargos' : /reintegro|promo/i.test(b.desc) ? null : orig ? String(orig.tipo || '').replace(/\s*\(cuota[^)]*\)/i, '').trim() : null;
     }
     const q = orig && (orig.gastoDe || orig.cargadoPor);
     b.quien = b.quien || (['Cris', 'Lara', 'Emma'].includes(q) ? q : null);
@@ -10619,7 +10736,7 @@ function htmlConcilBonif(d) {
     <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
       <div style="flex:1;min-width:0">
         <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.comercio || b.desc}</div>
-        <div style="font-size:var(--fs-xs);color:var(--muted)">${dia(b.fecha)}${b.anul ? (b.cargo ? ' · devolución' : ' · anulación') : ''} · <b style="color:var(--bonif)">${monto(b)}</b></div>
+        <div style="font-size:var(--fs-xs);color:var(--muted)">${dia(b.fecha)}${b.anul ? (b.cargo ? ' · devolución' : /reintegro|promo/i.test(b.desc) ? ' · reintegro' : ' · anulación') : ''} · <b style="color:var(--bonif)">${monto(b)}</b></div>
       </div>${extra}
     </div>`;
   let h = '';
@@ -10986,7 +11103,7 @@ function concilCruzar(movs, meta, cierreManual) {
     - enSuResumen.reduce((s, y) => s + y.b.k, 0); // lo que ya está en otro resumen no es diferencia de este
   const totalAppArs   = app.reduce((s, a) => s + (a.esUsd ? 0 : a.m), 0);
 
-  const pagosArchivo = movs.filter(m => m.ars < 0 && /\bpagos?\b/i.test(m.desc)).reduce((s, m) => s - m.ars / 1000, 0);
+  const pagosArchivo = movs.filter(m => m.ars < 0 && (typeof m.pago === 'boolean' ? m.pago : /\bpagos?\b/i.test(m.desc))).reduce((s, m) => s - m.ars / 1000, 0);
   if (meta) meta.nMovs = movs.filter(m => !m.pago).length;
   _concilDatos = { pagosArchivo, tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, bonif, meta, totalBancoArs, totalAppArs };
   concilRenderResultado();
@@ -11055,7 +11172,7 @@ function concilRenderResultado() {
     </div>
 
     ${d.pagosArchivo ? `<div style="font-size:var(--fs-xs);color:var(--muted);line-height:1.5;margin-top:8px">BANCO es lo consumido, sin descontar pagos. ${d.meta && d.meta.pdf
-      ? `Saldo a pagar del resumen: <b>${gtMontoTxt({ monto: d.meta.saldo / 1000 })}${d.meta.saldoUsd > 0 ? ' · ' + gtMontoTxt({ monto: d.meta.saldoUsd, moneda: 'USD' }) : ''}</b>.`
+      ? `${d.meta.saldo < 0 ? 'Te quedó saldo a favor' : 'Saldo a pagar del resumen'}: <b>${fmt(d.meta.saldo / 1000)}${d.meta.saldoUsd > 0 ? ' · ' + gtMontoTxt({ monto: d.meta.saldoUsd, moneda: 'USD' }) : ''}</b>.`
       : `Pagos en el archivo que no cuento: <b>${fmt(d.pagosArchivo)}</b>.`}</div>` : ''}
 
     ${d.coinciden.length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:10px">✓ ${d.coinciden.length} movimientos coinciden</div>` : ''}
@@ -11092,14 +11209,14 @@ function concilRenderResultado() {
     ${bloque('➕ En el banco, no cargado', 'var(--blue)', d.faltan, (b, i) => `
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:0">
-          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.desc}</div>
+          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.desc.replace(/^(MERPAGO|OPENPAY)\*/i, '')}</div>
           <div style="font-size:var(--fs-xs);color:var(--muted)">${b.fecha.split('-').reverse().slice(0, 2).join('/')}${
             !(d.meta && d.meta.pdf) && !b.cuota && (b.fecha < d.actual.inicio || b.fecha > d.actual.cierre) ? ' · <span style="color:var(--orange)">por fecha va a otro resumen</span>' : ''}${
             b.cuota ? ` · <span style="color:var(--blue)">cuota ${b.cuota.n}/${b.cuota.total}${
               b.cuota.total > b.cuota.n ? ` — se crean también las ${b.cuota.total - b.cuota.n} que faltan` : ' — última'}</span>` : ''
           }</div>
         </div>
-        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + b.usdK.toFixed(2) : fmt(b.k)}</div>
+        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + b.usdK.toFixed(2) : gtMontoTxt({ monto: b.k })}</div>
         <select id="concil-quien-${d.faltan.indexOf(b)}" class="fi" style="width:98px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
           ${['Cris','Lara','Emma'].map(q => `<option value="${q}" ${q === (b.quien || _concilQuienDefault) ? 'selected' : ''}>${q}</option>`).join('')}
         </select>
