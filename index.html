@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.5
+  CL-Finanzas v1.8.6
+  Presupuesto e Inversiones con el diseño nuevo. El resultado de la cartera ya no suma el costo de posiciones
+  cerradas; las pérdidas muestran el signo menos; los montos aceptan punto o coma como decimal.
+  --- v1.8.5 ---
   Cargar: mismo diseño que el resto, moneda completa, sin el botón + tapando campos. Duplicar respeta los dólares.
   --- v1.8.4 ---
   Tarjetas: importes más grandes y alineados a la derecha, dólares debajo de los pesos y con coma decimal.
@@ -155,7 +158,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.5</title>
+<title>CL · Finanzas v1.8.6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1383,6 +1386,33 @@ button[style*="background: var(--green)"]{
 .pg-aviso{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(251,146,60,.13);font-size:var(--fs-sm);line-height:1.4;color:var(--text)}
 .pg-aviso span{display:flex;gap:8px;margin-top:8px}
 .pg-aviso button{flex:1;border:1px solid var(--border2);background:var(--s1);color:var(--text);border-radius:10px;padding:9px 6px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.pl-barra{display:flex;gap:2px;height:9px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.2);margin:10px 0 6px}
+.pl-barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#fb7185,#fda4af);transition:width .3s}
+.pl-barra i+i{background:linear-gradient(90deg,#a78bfa,#c4b5fd)}
+.pl-tres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.2)}
+.pl-tres span{display:block;font-size:var(--fs-sm);opacity:.85}
+.pl-tres b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.45rem*var(--fnk,1));white-space:nowrap}
+.pl-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+#page-presupuesto .plan-val{color:var(--text);font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.35rem*var(--fnk,1));width:104px;padding:6px 10px}
+#page-presupuesto .plan-row{gap:6px}
+#page-presupuesto .plan-del{min-width:32px;min-height:36px}
+#page-presupuesto .add-row .add-val{padding:9px 10px;font-size:var(--fs-md)}
+#sticky-save .plan-acciones{width:100%}
+#sticky-save .plan-acciones .csel-wrap{flex:1;width:auto}
+.iv-acc{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.iv-acc button{border:1px solid var(--border2);background:none;color:var(--text);border-radius:12px;padding:11px 6px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.iv-acc button.on{background:linear-gradient(135deg,#0b2545,#0f5e7d);border-color:transparent;color:#fff}
+.iv-br{border-bottom:1px solid var(--border)}
+.iv-br:last-child{border-bottom:none}
+.iv-v{font-size:calc(1.3rem*var(--fnk,1))}
+.iv-pos{display:flex;align-items:flex-start;gap:11px}
+.iv-nom{font-weight:700;font-size:var(--fs-md);line-height:1.25}
+.iv-pos .gt-per-m>span:empty{display:none}
+.iv-lotes{background:var(--s2);border-radius:14px;padding:10px 12px 0;margin:8px 0}
+.iv-lotes .fl-tx:last-child{border-bottom:none}
+.iv-lapiz{background:none;border:none;color:var(--muted);font-size:1.1rem;min-width:32px;min-height:36px;cursor:pointer;flex-shrink:0}
+.iv-rg span:first-child i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:8px}
+.iv-rg em{display:inline-block;width:44px;text-align:right;font-style:normal;color:var(--muted);font-size:var(--fs-sm)}
 .cg-tipos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .cg-tipos .tipo-btn{border:1px solid var(--border);background:var(--s1);color:var(--muted);padding:10px 2px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer;text-align:center}
 .cg-tipos .tipo-btn i{display:block;font-style:normal;font-size:1.25rem;margin-bottom:4px}
@@ -1702,20 +1732,16 @@ button[style*="background: var(--green)"]{
 <div class="page" id="page-presupuesto">
 
   <!-- Sticky save bar at top of presupuesto -->
-  <div id="sticky-save" style="position:sticky;top:96px;z-index:150;background:var(--bg);padding:8px 0 12px;margin-bottom:4px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-    <div>
-      <div style="font-family:var(--fh);font-size:1rem;font-weight:700">Planificación mensual</div>
-      <div style="font-size:var(--fs-xs);color:var(--muted)">Cargá una vez al inicio del mes.</div>
-    </div>
+  <div id="sticky-save" style="position:sticky;top:var(--alto-head,48px);z-index:150;background:var(--bg);padding:8px 0 12px;margin-bottom:4px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
     <div class="plan-acciones" style="display:flex;gap:8px;align-items:center">
       <select id="plan-sel-top" onchange="setGlobalMes(this.value)" class="fi" style="width:auto;padding:5px 10px;font-size:var(--fs-sm)">
         <!-- populated dynamically -->
       </select>
       <button onclick="copyPrevMonth()" style="padding:8px 14px;background:none;border:1px solid var(--border2);color:var(--muted2);border-radius:20px;font-family:var(--fh);font-size:var(--fs-sm);cursor:pointer;white-space:nowrap" title="Copiar variables del mes anterior">
-        ↩ Copiar anterior
+        Copiar anterior
       </button>
       <button onclick="savePlan()" style="padding:8px 16px;background:var(--green);color:var(--bg);border:none;border-radius:20px;font-family:var(--fh);font-size:var(--fs-md);font-weight:700;cursor:pointer;white-space:nowrap">
-        💾 Guardar
+        Guardar
       </button>
     </div>
   </div>
@@ -1726,56 +1752,60 @@ button[style*="background: var(--green)"]{
   <div id="plan-apilados" style="display:none"></div>
 
 
-  <!-- KPIs del plan -->
-  <div class="kg">
-    <div class="kpi" style="--kc:var(--green)"><div class="kl">Ingresos</div><div class="kv pos" id="pk-ing">$0</div></div>
-    <div class="kpi" style="--kc:var(--red)"><div class="kl">Gastos totales</div><div class="kv neg" id="pk-gas">$0</div></div>
-    <div class="kpi" style="--kc:var(--purple)"><div class="kl">Inversiones</div><div class="kv" style="color:var(--purple)" id="pk-inv">$0</div></div>
-    <div class="kpi" style="--kc:var(--blue)"><div class="kl">Neto proyectado</div><div class="kv" id="pk-neto">$0</div></div>
+  <div class="gt-hero">
+    <div class="gt-hero-t" id="pk-tit">Te quedaría</div>
+    <div class="gt-hero-n" id="pk-neto">$0</div>
+    <div class="pl-barra"><i id="pk-b-gas"></i><i id="pk-b-inv"></i></div>
+    <div class="gt-hero-t" id="pk-pct"></div>
+    <div class="pl-tres">
+      <div><span>Ingresos</span><b id="pk-ing">$0</b></div>
+      <div><span>Gastos</span><b id="pk-gas">$0</b></div>
+      <div><span>Inversiones</span><b id="pk-inv">$0</b></div>
+    </div>
   </div>
 
   <div class="g2">
     <!-- INGRESOS -->
     <div class="card">
-      <div class="ct">💰 Ingresos del mes</div>
+      <div class="pl-cab"><div><div class="ct" style="margin:0">Ingresos</div></div><b class="gt-per-v" id="pt-ing">$0</b></div>
       <div id="plan-ing-rows"></div>
       <div class="add-row">
         <input type="text" id="ni-label" placeholder="Concepto (sueldo, bono...)">
-        <input type="number" id="ni-val" class="add-val fi" placeholder="0" step="0.01" style="width:90px;padding:7px 8px;text-align:right">
-        <button class="add-btn btn-g" onclick="addPlanRow('ing')">＋</button>
+        <input type="text" inputmode="decimal" id="ni-val" class="add-val fi" placeholder="0" autocomplete="off" oninput="planMonto(this)">
+        <button type="button" class="add-btn btn-g" aria-label="Agregar" onclick="addPlanRow('ing')">＋</button>
       </div>
     </div>
 
     <!-- INVERSIONES -->
     <div class="card">
-      <div class="ct">📈 Inversiones planificadas</div>
+      <div class="pl-cab"><div><div class="ct" style="margin:0">Inversiones</div></div><b class="gt-per-v" id="pt-inv">$0</b></div>
       <div id="plan-inv-rows"></div>
       <div class="add-row">
         <input type="text" id="nv-label" placeholder="Instrumento (FCI, cripto...)">
-        <input type="number" id="nv-val" class="add-val fi" placeholder="0" step="0.01" style="width:90px;padding:7px 8px;text-align:right">
-        <button class="add-btn btn-p" onclick="addPlanRow('inv')">＋</button>
+        <input type="text" inputmode="decimal" id="nv-val" class="add-val fi" placeholder="0" autocomplete="off" oninput="planMonto(this)">
+        <button type="button" class="add-btn btn-g" aria-label="Agregar" onclick="addPlanRow('inv')">＋</button>
       </div>
     </div>
 
     <!-- GASTOS FIJOS -->
     <div class="card">
-      <div class="ct">📌 Gastos fijos <span style="color:var(--muted);font-size:var(--fs-xs);font-weight:400">(se repiten cada mes)</span></div>
+      <div class="pl-cab"><div><div class="ct" style="margin:0">Gastos fijos</div><div class="gt-per-s">Se repiten cada mes</div></div><b class="gt-per-v" id="pt-fijos">$0</b></div>
       <div id="plan-fijos-rows"></div>
       <div class="add-row">
         <input type="text" id="nf-label" placeholder="Concepto">
-        <input type="number" id="nf-val" class="add-val fi" placeholder="0" step="0.01" style="width:90px;padding:7px 8px;text-align:right">
-        <button class="add-btn btn-b" onclick="addPlanRow('fijos')">＋</button>
+        <input type="text" inputmode="decimal" id="nf-val" class="add-val fi" placeholder="0" autocomplete="off" oninput="planMonto(this)">
+        <button type="button" class="add-btn btn-g" aria-label="Agregar" onclick="addPlanRow('fijos')">＋</button>
       </div>
     </div>
 
     <!-- VARIABLES -->
     <div class="card">
-      <div class="ct">💸 Gastos variables estimados</div>
+      <div class="pl-cab"><div><div class="ct" style="margin:0">Gastos variables</div><div class="gt-per-s">Estimados</div></div><b class="gt-per-v" id="pt-vars">$0</b></div>
       <div id="plan-vars-rows"></div>
       <div class="add-row">
         <input type="text" id="nva-label" placeholder="Concepto (TC BSF, efectivo...)">
-        <input type="number" id="nva-val" class="add-val fi" placeholder="0" step="0.01" style="width:90px;padding:7px 8px;text-align:right">
-        <button class="add-btn" style="background:rgba(251,146,60,.15);border:1px solid var(--orange);color:var(--orange);padding:7px 12px;border-radius:6px;font-size:var(--fs-md);font-weight:600;cursor:pointer" onclick="addPlanRow('vars')">＋</button>
+        <input type="text" inputmode="decimal" id="nva-val" class="add-val fi" placeholder="0" autocomplete="off" oninput="planMonto(this)">
+        <button type="button" class="add-btn btn-g" aria-label="Agregar" onclick="addPlanRow('vars')">＋</button>
       </div>
     </div>
   </div>
@@ -2126,20 +2156,23 @@ button[style*="background: var(--green)"]{
 <!-- ════════════ INVERSIONES ════════════ -->
 <div class="page" id="page-inversiones">
 
-  <div class="kg">
-    <div class="kpi" style="--kc:var(--green)"><div class="kl">Total portafolio</div><div class="kv pos" id="inv-total-kpi">$0</div><div class="ks">ARS estimado</div></div>
-    <div class="kpi" style="--kc:var(--blue)"><div class="kl">En USD</div><div class="kv" style="color:var(--blue)" id="inv-usd-kpi">u$s 0</div><div class="ks">Binance + BingX</div></div>
-    <div class="kpi" style="--kc:var(--purple)"><div class="kl">FCI / Bonos</div><div class="kv" style="color:var(--purple)" id="inv-fci-kpi">$0</div><div class="ks">en ARS</div></div>
-    <div class="kpi" style="--kc:var(--yellow)"><div class="kl">TC USD/ARS</div><div class="kv warn" id="inv-tc-kpi">$1.250</div><div class="ks"><a href="#" onclick="go('config',Array.from(document.querySelectorAll('.nb')).find(b=>b.textContent.includes('Config')))" style="color:var(--muted)">actualizar →</a></div></div>
+  <div class="gt-hero">
+    <div class="gt-hero-t">Tu cartera</div>
+    <div class="gt-hero-n" id="inv-total-kpi">$0</div>
+    <div class="gt-hero-usd" id="inv-usd-kpi"></div>
+    <div id="inv-resultado"></div>
+    <div class="gt-hero-f" style="display:flex;justify-content:space-between;gap:10px">
+      <span>Dólar <b id="inv-tc-kpi">$1.250</b> · <a href="#" onclick="event.preventDefault();irATab('config')" style="color:#fff">cambiar</a></span>
+      <span id="inv-hora"></span>
+    </div>
   </div>
 
   <div class="g2">
     <div class="card span2" style="margin-bottom:0">
-      <div class="ct">Portafolio
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-o" onclick="toggleRotarModal()" id="inv-rotar-btn" style="padding:5px 12px;font-size:var(--fs-sm);color:var(--yellow);border-color:rgba(251,191,36,.3)">＋ Agregar / Rotar</button>
-          <button class="btn btn-o" onclick="toggleInvEditor()" id="inv-edit-btn" style="padding:5px 12px;font-size:var(--fs-sm)">✏ Editar posiciones</button>
-        </div>
+      <div class="ct" style="margin-bottom:10px">Portafolio</div>
+      <div class="iv-acc">
+        <button type="button" class="on" onclick="toggleRotarModal()" id="inv-rotar-btn">＋ Agregar o rotar</button>
+        <button type="button" onclick="toggleInvEditor()" id="inv-edit-btn">Editar posiciones</button>
       </div>
 
       <!-- Editor de posiciones -->
@@ -2159,7 +2192,7 @@ button[style*="background: var(--green)"]{
 
     <div class="card span2" style="margin-bottom:0">
       <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleAnalisisCartera()">
-        <div class="ct" style="margin-bottom:0">📊 Análisis de cartera — riesgo vs rendimiento</div>
+        <div class="ct" style="margin-bottom:0">Riesgo de la cartera</div>
         <span id="analisis-cartera-chevron" style="color:var(--muted);font-size:var(--fs-md);transition:transform .2s">▶</span>
       </div>
       <div id="inv-riesgo-resumen" style="margin-top:10px"></div>
@@ -2848,7 +2881,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.5</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.6</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3761,8 +3794,8 @@ const fmt  = n => n == null ? '—' : '$' + Math.abs(Math.round(n)).toLocaleStri
 const fmtK = n => {
   if (n == null) return '—';
   const abs = Math.abs(Math.round(n));
-  if (abs >= 1000000) return (n < 0 ? '-' : '') + '$' + (abs/1000000).toFixed(1) + 'M';
-  if (abs >= 1000)    return (n < 0 ? '-' : '') + '$' + (abs/1000).toFixed(0) + 'k';
+  if (abs >= 1000000) return (n < 0 ? '−' : '') + '$' + (abs/1000000).toFixed(1).replace('.', ',') + 'M';
+  if (abs >= 1000)    return (n < 0 ? '−' : '') + '$' + (abs/1000).toFixed(0) + 'k';
   return (n < 0 ? '-' : '') + '$' + abs.toLocaleString('es-AR');
 };
 const fmtp = p => (p > 0 ? '+' : '') + (p * 100).toFixed(1) + '%';
@@ -3918,11 +3951,24 @@ let TC = parseInt(DB.get('tc','1250')) || 1250;
 
 // ── Separador de miles en tiempo real ──
 function fmtMontoInput(el) {
-  // Guardamos cursor position
+  // El punto que se tipea al final es un decimal (algunos teclados no traen coma)
+  const ev = window.event;
+  if (ev && ev.data === '.' && el.value.endsWith('.') && !el.value.includes(',')) el.value = el.value.slice(0, -1) + ',';
+  const desdeFin = el.value.length - (el.selectionStart ?? el.value.length);
   const raw = el.value.replace(/\./g, '').replace(/[^\d,]/g, '');
   const parts = raw.split(',');
   const intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   el.value = parts.length > 1 ? intPart + ',' + parts[1].slice(0,2) : intPart;
+  // Que el cursor no salte al final al corregir en el medio
+  if (document.activeElement === el) { const p = Math.max(0, el.value.length - desdeFin); el.setSelectionRange(p, p); }
+}
+// Presupuesto: mismo formato, devuelve el número (admite negativos)
+function planMonto(el) {
+  const neg = /^\s*-/.test(el.value);
+  fmtMontoInput(el);
+  const n = parseFloat(el.value.replace(/\./g, '').replace(',', '.')) || 0;
+  if (neg) el.value = '-' + el.value;
+  return neg ? -n : n;
 }
 
 function getRawMonto() {
@@ -4333,8 +4379,8 @@ function renderSection(sec, containerId, color) {
     <div class="plan-row" id="pr-${sec}-${i}">
       <input class="plan-label" type="text" value="${item.l}" placeholder="Concepto"
         oninput="curPlan['${sec}'][${i}].l=this.value">
-      <input class="plan-val" type="number" value="${item.v||''}" placeholder="0" style="color:${color}"
-        oninput="curPlan['${sec}'][${i}].v=parseFloat(this.value)||0;recalcPlanKPIs()">
+      <input class="plan-val" type="text" inputmode="decimal" autocomplete="off" value="${item.v ? Number(item.v).toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" placeholder="0"
+        oninput="curPlan['${sec}'][${i}].v=planMonto(this);recalcPlanKPIs()">
       ${puedeToggle ? `<button class="plan-del" title="${tituloMover}" onclick="moverCategoriaGlobal('${item.l.replace(/'/g,"\\'")}','${destino}')" style="color:var(--muted)">⇄</button>` : ''}
       <button class="plan-del" onclick="delPlanRow('${sec}',${i})">✕</button>
     </div>`).join('');
@@ -4349,7 +4395,8 @@ function addPlanRow(sec) {
   const labelId = {ing:'ni-label',inv:'nv-label',fijos:'nf-label',vars:'nva-label'}[sec];
   const valId   = {ing:'ni-val',  inv:'nv-val',  fijos:'nf-val',  vars:'nva-val'}[sec];
   const label   = document.getElementById(labelId)?.value?.trim() || 'Nuevo';
-  const val     = parseFloat(document.getElementById(valId)?.value) || 0;
+  const valEl   = document.getElementById(valId);
+  const val     = valEl ? planMonto(valEl) : 0;
   if (!curPlan) return;
   curPlan[sec].push({l: label, v: val});
   if (document.getElementById(labelId)) document.getElementById(labelId).value = '';
@@ -4361,16 +4408,17 @@ function addPlanRow(sec) {
 function recalcPlanKPIs() {
   if (!curPlan) return;
   const t = planTotals(curPlan);
-  const set = (id, v, cls) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = fmt(v);
-    if (cls) el.className = 'kv ' + (v >= 0 ? 'pos' : 'neg');
-  };
-  set('pk-ing',  t.ing);
-  set('pk-gas',  t.gastos);
-  set('pk-inv',  t.inv);
-  set('pk-neto', t.neto, true);
+  const poner = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const sg = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
+  poner('pk-ing', sg(t.ing)); poner('pk-gas', sg(t.gastos)); poner('pk-inv', sg(t.inv));
+  poner('pk-neto', sg(t.neto));
+  poner('pk-tit', `${t.neto < 0 ? 'Te faltaría' : 'Te quedaría'} en ${mesLabel(curMes)}`);
+  poner('pt-ing', sg(t.ing)); poner('pt-inv', sg(t.inv)); poner('pt-fijos', sg(t.fijos)); poner('pt-vars', sg(t.vars_));
+  const pct = v => t.ing > 0 ? Math.max(0, v / t.ing * 100) : 0, pg = pct(t.gastos), pi = pct(t.inv);
+  const bg = document.getElementById('pk-b-gas'), bi = document.getElementById('pk-b-inv');
+  if (bg) bg.style.width = Math.min(pg, 100) + '%';
+  if (bi) bi.style.width = Math.min(pi, Math.max(0, 100 - pg)) + '%';
+  poner('pk-pct', t.ing > 0 ? `Los gastos se llevan el ${Math.round(pg)}% de lo que entra${pi >= .5 ? `, e invertís el ${Math.round(pi)}%` : ''}` : 'Cargá los ingresos para ver cuánto te queda');
 }
 
 function copyPrevMonth() {
@@ -15166,6 +15214,7 @@ function clasificarRiesgo(inv) {
 }
 
 // ── Análisis de cartera: riesgo vs rendimiento, tolerancia 1/3 alto riesgo ──
+const GRAD_RIESGO = { alto: 'linear-gradient(90deg,#be123c,#fb7185)', medio: 'linear-gradient(90deg,#b45309,#fbbf24)', bajo: 'linear-gradient(90deg,#0f766e,#2dd4bf)' };
 const TOLERANCIA_ALTO_RIESGO = 1/3; // el usuario banca hasta 1/3 de la cartera en riesgo alto
 
 function renderAnalisisCartera() {
@@ -15185,7 +15234,6 @@ function renderAnalisisCartera() {
   const pctBajo  = porRiesgo.bajo  / total;
 
   const sobreTolerancia = pctAlto > TOLERANCIA_ALTO_RIESGO;
-  const colorBar = { alto:P.red, medio:P.yellow, bajo:P.green };
 
   // Umbral de "posición grande": 8% o más de la cartera en un solo activo
   // (criterio fijo y predecible, no depende de cuántos activos tengas cargados)
@@ -15193,20 +15241,13 @@ function renderAnalisisCartera() {
 
   // ── Resumen de tolerancia ──
   resEl.innerHTML = `
-    <div style="display:flex;height:10px;border-radius:5px;overflow:hidden;margin-bottom:10px">
-      <div style="width:${(pctAlto*100).toFixed(1)}%;background:${colorBar.alto}"></div>
-      <div style="width:${(pctMedio*100).toFixed(1)}%;background:${colorBar.medio}"></div>
-      <div style="width:${(pctBajo*100).toFixed(1)}%;background:${colorBar.bajo}"></div>
-    </div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-sm);margin-bottom:10px">
-      <span style="color:${colorBar.alto}">● Alto: ${(pctAlto*100).toFixed(0)}% (${fmt(porRiesgo.alto)})</span>
-      <span style="color:${colorBar.medio}">● Medio: ${(pctMedio*100).toFixed(0)}% (${fmt(porRiesgo.medio)})</span>
-      <span style="color:${colorBar.bajo}">● Bajo: ${(pctBajo*100).toFixed(0)}% (${fmt(porRiesgo.bajo)})</span>
-    </div>
-    <div class="alert ${sobreTolerancia ? 'warn' : ''}" style="font-size:var(--fs-sm);line-height:1.5">
+    <div class="gt-barra" style="margin-bottom:6px">${[['alto', pctAlto], ['medio', pctMedio], ['bajo', pctBajo]].filter(x => x[1] > 0).map(([k, p]) => `<i style="width:${(p*100).toFixed(1)}%;background:${GRAD_RIESGO[k]}"></i>`).join('')}</div>
+    ${[['alto', 'Alto', pctAlto], ['medio', 'Medio', pctMedio], ['bajo', 'Bajo', pctBajo]].map(([k, l, p]) => `
+      <div class="ov-l iv-rg"><span><i style="background:${GRAD_RIESGO[k]}"></i>${l}</span><span><b class="gt-per-v iv-v">${fmtK(porRiesgo[k])}</b><em>${Math.round(p*100)}%</em></span></div>`).join('')}
+    <div class="${sobreTolerancia ? 'pg-aviso' : 'gt-per-s'}" style="margin-top:12px">
       ${sobreTolerancia
-        ? `⚠ Tu tolerancia es hasta 1/3 (33%) en riesgo alto y estás en ${(pctAlto*100).toFixed(0)}%. Excediste por ${fmt(porRiesgo.alto - total*TOLERANCIA_ALTO_RIESGO)}. Mirá abajo qué posiciones de riesgo alto rinden peor para priorizar rotación.`
-        : `✓ Estás dentro de tu tolerancia de riesgo alto (máx. 33%). Margen disponible: ${fmt(total*TOLERANCIA_ALTO_RIESGO - porRiesgo.alto)} antes de exceder.`}
+        ? `Tenés ${Math.round(pctAlto*100)}% en riesgo alto y tu límite es 33%. Son ${fmtK(porRiesgo.alto - total*TOLERANCIA_ALTO_RIESGO)} de más.`
+        : `Estás dentro de tu límite de 33% en riesgo alto. Te quedan ${fmtK(total*TOLERANCIA_ALTO_RIESGO - porRiesgo.alto)} de margen.`}
     </div>`;
 
   // ── Matriz de decisión: riesgo × rendimiento × tamaño de posición ──
@@ -15246,8 +15287,8 @@ function renderAnalisisCartera() {
       accion = 'ROTAR'; color = P.red;
       motivo = `Riesgo alto, rindiendo ${(rend*100).toFixed(0)}% y es solo ${(pct*100).toFixed(1)}% de tu cartera — salida de bajo costo, candidato directo a vender y reasignar.`;
     } else if (i.riesgo === 'alto' && sobreTolerancia && rend >= -0.10) {
-      accion = 'VIGILAR'; color = P.yellow;
-      motivo = `Riesgo alto rindiendo ${(rend*100).toFixed(0)}%. No está perdiendo, pero estás sobre tu límite de 1/3 en alto riesgo — candidato a tomar ganancia parcial.`;
+      accion = 'VIGILAR'; color = 'var(--orange)';
+      motivo = `Riesgo alto rindiendo ${(rend*100).toFixed(0)}%. ${rend < 0 ? 'Pierde menos de 10%, y estás sobre tu límite de 1/3 en alto riesgo: revisá si querés mantenerla.' : 'No está perdiendo, pero estás sobre tu límite de 1/3 en alto riesgo — candidato a tomar ganancia parcial.'}`;
     } else if (i.riesgo === 'alto') {
       accion = 'OK por ahora'; color = P.green;
       motivo = `Riesgo alto pero rindiendo ${(rend*100).toFixed(0)}% y dentro de tu tolerancia global.`;
@@ -15281,17 +15322,13 @@ function renderAnalisisCartera() {
     <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Detalle por posición</div>
     <div style="display:flex;flex-direction:column;gap:6px">
     ${conAccion.map(i => `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;background:var(--s2);border-radius:8px;border-left:3px solid ${i.color}">
-        <div style="min-width:0">
-          <div style="font-weight:600;font-size:var(--fs-md)">${i.activo} <span style="font-size:var(--fs-xs);color:var(--muted);font-weight:400">${badgeRiesgo[i.riesgo]} · ${(i.pct*100).toFixed(1)}% cartera${i.esGrande ? ' · posición grande' : ''}</span></div>
-          <div style="font-size:var(--fs-xs);color:var(--muted2);margin-top:2px">${i.motivo}</div>
-          ${i.contexto ? `<div style="font-size:var(--fs-xs);color:var(--blue);margin-top:3px;background:rgba(56,189,248,.08);border-left:2px solid var(--blue);padding:3px 7px;border-radius:0 4px 4px 0">↔ ${i.contexto}</div>` : ''}
-          ${i.precioProm != null ? `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:3px">Promedio entrada: ${fmt(i.precioProm)} · Precio actual: ${fmt(i.precioAct)}${antiguedadPrecio(i)}</div>` : ''}
-        </div>
-        <div style="text-align:right;flex-shrink:0">
-          <div style="font-size:var(--fs-sm);font-weight:700;color:${i.color}">${i.accion}</div>
-          <div style="font-size:var(--fs-xs);color:${rendimientoReal(i)>=0?P.green:P.red}">${rendimientoReal(i)>=0?'+':''}${(rendimientoReal(i)*100).toFixed(1)}%</div>
-        </div>
+      <div class="fl-tx">
+        <div class="pl-cab" style="margin:0;align-items:flex-start"><div style="min-width:0"><span class="gt-per-n" style="white-space:normal">${i.activo}</span>
+            <div class="gt-per-s">Riesgo ${i.riesgo} · ${(i.pct*100).toFixed(1).replace('.', ',')}% de la cartera</div></div>
+          <span class="gt-per-r"><b style="font-size:var(--fs-sm);color:${i.color}">${i.accion}</b><span class="gt-per-s" style="font-weight:700;color:${rendimientoReal(i) >= 0 ? 'var(--bonif)' : 'var(--red)'}">${pctTxt(rendimientoReal(i)*100)}</span></span></div>
+        <div style="font-size:var(--fs-sm);line-height:1.45;margin-top:5px">${i.motivo}</div>
+        ${i.contexto ? `<div class="gt-per-s" style="margin-top:4px">↔ ${i.contexto}</div>` : ''}
+        ${i.precioProm != null ? `<div class="gt-per-s" style="margin-top:4px">Entraste a ${fmt(i.precioProm)} · hoy ${fmt(i.precioAct)}${antiguedadPrecio(i)}</div>` : ''}
       </div>`).join('')}
     </div>`;
 
@@ -15299,7 +15336,7 @@ function renderAnalisisCartera() {
   // El conteo de posiciones a revisar sí se muestra en el resumen (siempre visible), para que sepa que hay algo sin tener que abrir.
   const urgentes = conAccion.filter(i => i.accion === 'EVALUAR EN SERIO' || i.accion === 'ROTAR').length;
   if (urgentes > 0) {
-    resEl.innerHTML += `<div style="font-size:var(--fs-xs);color:${P.red};margin-top:6px">⚠ ${urgentes} posición${urgentes>1?'es':''} para revisar — tocá para ver el detalle</div>`;
+    resEl.innerHTML += `<div style="font-size:var(--fs-xs);color:var(--red);font-weight:700;margin-top:8px">${urgentes} ${urgentes>1?'posiciones':'posición'} para revisar: tocá el título para ver el detalle</div>`;
   }
 }
 
@@ -15340,8 +15377,29 @@ function reintentarCotizaciones() {
   renderInvList();
 }
 
+// Posición cerrada: se vendió toda, aunque hayan quedado importes viejos en el dato
+const invCerrada = i => (i.tipo === 'CEDEAR' || i.tipo === 'Cripto') && !(i.cantidad > 0);
+const pctTxt = p => (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1).replace('.', ',') + '%';
+const plataSg = v => (v >= 0 ? '+' : '−') + fmt(v);
+
+function pintarHeroInv(invs) {
+  const poner = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
+  const vivas = invs.filter(i => !invCerrada(i)), suma = (l, k) => l.reduce((s, i) => s + (parseFloat(i[k]) || 0), 0);
+  const total = suma(vivas, 'ars');
+  poner('inv-total-kpi', fmtK(total));
+  poner('inv-usd-kpi', TC > 0 && total > 0 ? '≈ U$S ' + Math.round(total / TC).toLocaleString('es-AR') : '');
+  poner('inv-tc-kpi', fmt(TC));
+  // El resultado compara solo lo que tiene costo cargado: sin costo no hay ganancia que medir
+  const con = vivas.filter(i => i.costo > 0 && i.ars > 0), costo = suma(con, 'costo'), res = suma(con, 'ars') - costo;
+  const sin = vivas.filter(i => i.ars > 0 && !(i.costo > 0)).length;
+  poner('inv-resultado', costo > 0 ? `<div class="fl-dos">
+    <div><span>${res >= 0 ? 'Ganancia' : 'Pérdida'}</span><b style="color:${res >= 0 ? '#6ee7b7' : '#fda4af'}">${fmtK(res)}</b><small>${pctTxt(res / costo * 100)} sobre lo invertido</small></div>
+    <div><span>Invertido</span><b>${fmtK(costo)}</b>${sin ? `<small>${sin} sin costo cargado</small>` : ''}</div></div>` : '');
+}
+
 async function renderInvList() {
   const invs = getInv();
+  pintarHeroInv(invs); // con lo guardado, mientras llegan los precios
 
   // Show loading state
   const listEl = document.getElementById('inv-list');
@@ -15382,18 +15440,7 @@ async function renderInvList() {
   }
 
   const total = invs.reduce((s, i) => s + (i.ars||0), 0);
-  const fciYBonos = invs.filter(i=>i.tipo==='FCI' || i.tipo==='Bono').reduce((s,i)=>s+(i.ars||0),0);
-  // "En USD" = posiciones en Binance/BingX (cripto), identificadas por BROKER — antes se
-  // filtraba por moneda==='USD', lo que colaba CEDEARs pagados en dólares (ej. MELI en Cocos,
-  // con costo de entrada en USD) que no tienen nada que ver con las cuentas cripto.
-  const usdVal = invs
-    .filter(i => i.broker === 'Binance' || i.broker === 'BingX')
-    .reduce((s,i) => s + (i.ars||0)/TC, 0);
-
-  document.getElementById('inv-total-kpi').textContent = fmtK(total);
-  document.getElementById('inv-usd-kpi').textContent   = 'u$s ' + Math.round(usdVal).toLocaleString('es-AR');
-  document.getElementById('inv-fci-kpi').textContent   = fmtK(fciYBonos);
-  document.getElementById('inv-tc-kpi').textContent    = fmt(TC);
+  pintarHeroInv(invs);
   // Nota: ov-pat (card Inversiones en Overview) se actualiza solo desde updateOverview()
   // con fmtK para mantener consistencia de formato abreviado en esa pantalla.
   if (typeof updateOverview === 'function') {
@@ -15405,56 +15452,24 @@ async function renderInvList() {
   const colors = {FCI:P.purple,Cripto:P.yellow,Stablecoin:P.blue,Dólar:P.green,Bono:P.orange};
 
   const tsLabel = cotizTs ? new Date(cotizTs).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}) : '—';
-  // Calculate P&L totals
-  const totalValor  = invs.reduce((s, inv) => s + (inv.ars||0), 0);
-  const totalCosto  = invs.reduce((s, inv) => s + (inv.costo||0), 0);
-  const totalPnL    = totalValor - totalCosto;
-  const totalPnLPct = totalCosto > 0 ? (totalPnL / totalCosto) * 100 : 0;
-  const pnlColor    = totalPnL >= 0 ? P.green : P.red;
-  const pnlSign     = totalPnL >= 0 ? '+' : '';
-
-  // P&L summary banner
-  const pnlBanner = totalCosto > 0 ? `
-    <div style="background:${totalPnL>=0?'rgba(34,211,160,.08)':'rgba(244,63,94,.08)'};border:1px solid ${totalPnL>=0?'rgba(34,211,160,.2)':'rgba(244,63,94,.2)'};border-radius:8px;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:3px">Resultado total de la cartera</div>
-        <div style="font-family:var(--fh);font-size:1.3rem;font-weight:700;color:${pnlColor}">${pnlSign === '+' ? fmtK(totalPnL) : '-' + fmtK(Math.abs(totalPnL))}</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">Invertido: $${Math.round(totalCosto).toLocaleString('es-AR')}</div>
-        <div style="font-family:var(--fh);font-size:1.1rem;font-weight:700;color:${pnlColor}">${pnlSign}${totalPnLPct.toFixed(1)}%</div>
-      </div>
-    </div>` : '';
+  const horaEl = document.getElementById('inv-hora');
+  if (horaEl) horaEl.textContent = 'Precios ' + tsLabel;
+  const colorRes = v => v > 0 ? 'var(--bonif)' : v < 0 ? 'var(--red)' : 'var(--muted)';
 
   const filaPosicion = inv => {
-    const color   = colors[inv.tipo] || P.blue;
-    const cerrada = (inv.tipo === 'CEDEAR' || inv.tipo === 'Cripto') && !(inv.cantidad > 0);
-    const arsReal = cerrada ? 0 : inv.ars;
-    const costoReal = cerrada ? 0 : (inv.costo || 0);
-    const hasVal  = arsReal > 0;
-    const hasCosto = costoReal > 0;
-    const ganLoss = (hasVal && hasCosto) ? arsReal - costoReal : 0;
-    const rendPct = (hasVal && hasCosto) ? ((arsReal - costoReal) / costoReal) : null;
-    const rc      = rendPct === null ? P.yellow : rendPct > 0 ? P.green : rendPct < 0 ? P.red : P.yellow;
-    const rendLabel = cerrada
-      ? '<span style="font-size:var(--fs-xs);color:var(--muted)">posición cerrada</span>'
-      : rendPct === null
-      ? '<span style="font-size:var(--fs-xs);color:var(--muted)">— falta costo de entrada</span>'
-      : `<div style="display:flex;align-items:center;gap:5px;justify-content:flex-end;margin-top:3px">
-          <span style="font-size:var(--fs-xs);font-weight:600;color:${rc}">${ganLoss>=0?'+':'-'}${fmt(Math.abs(ganLoss))}</span>
-          <span style="font-size:var(--fs-xs);font-weight:700;color:#fff;background:${rc};padding:2px 8px;border-radius:12px;white-space:nowrap">${rendPct>=0?'+':''}${(rendPct*100).toFixed(2)}%</span>
-        </div>`;
-    const badge   = buildCotizBadge(inv, cotiz);
-    return `<div class="inv-row">
-      <div class="inv-icon" style="background:${color}15">${icons[inv.tipo]||'📈'}</div>
-      <div class="inv-body">
-        <div class="inv-name">${inv.activo} <span style="font-size:var(--fs-xs);color:${color};background:${color}15;padding:1px 6px;border-radius:4px">${inv.tipo}</span>${badge}</div>
-        <div class="inv-meta">${inv.nota||''}${inv.fechaEntrada?' · Entrada: '+inv.fechaEntrada:''}</div>
-      </div>
-      <div style="text-align:right">
-        <div class="inv-val" style="color:${hasVal?color:'var(--muted)'}">${hasVal?fmt(arsReal):(cerrada?'$0':'— completar')}</div>
-        ${rendLabel}
-      </div>
+    const color = colors[inv.tipo] || P.blue, val = inv.ars || 0, costo = inv.costo || 0;
+    const g = val > 0 && costo > 0 ? val - costo : null;
+    return `<div class="fl-tx iv-pos">
+      <span class="gt-av" style="width:36px;height:36px;font-size:.95rem;background:${color}22;color:${color}">${icons[inv.tipo]||'📈'}</span>
+      <span class="gt-per-m">
+        <span class="iv-nom">${inv.activo}</span>
+        <span class="gt-per-s" style="white-space:normal">${[inv.tipo, inv.nota, inv.fechaEntrada ? 'desde ' + String(normalizarFechaISO(inv.fechaEntrada) || inv.fechaEntrada).split('-').reverse().join('/') : ''].filter(Boolean).join(' · ')}</span>
+        <span>${buildCotizBadge(inv, cotiz)}</span>
+      </span>
+      <span class="gt-per-r">
+        <span class="gt-per-v iv-v">${val > 0 ? fmt(val) : 'sin precio'}</span>
+        ${g === null ? '<span class="gt-per-s">sin costo cargado</span>' : `<span class="gt-per-s" style="color:${colorRes(g)};font-weight:700">${plataSg(g)}</span><span class="gt-per-s" style="color:${colorRes(g)};font-weight:700">${pctTxt(g / costo * 100)}</span>`}
+      </span>
     </div>`;
   };
 
@@ -15462,8 +15477,7 @@ async function renderInvList() {
   // Las CEDEAR/Cripto en cantidad 0 (posición cerrada por una venta total) no se listan más —
   // aunque hayan quedado con costo/ars viejos dando vueltas en el dato, ya no son una tenencia real.
   const posicionesValidas = invs.filter(inv => {
-    const cerrada = (inv.tipo === 'CEDEAR' || inv.tipo === 'Cripto') && !(inv.cantidad > 0);
-    if (cerrada) return false;
+    if (invCerrada(inv)) return false;
     return (inv.ars || 0) > 0 || (inv.costo || 0) > 0;
   });
   const porBrokerPortafolio = {};
@@ -15478,6 +15492,7 @@ async function renderInvList() {
     return totalB - totalA;
   });
 
+  const totalVivas = posicionesValidas.reduce((s, i) => s + (i.ars||0), 0);
   const portafolioHtml = brokersPortafolio.map((broker, bi) => {
     const posBroker = porBrokerPortafolio[broker];
     const totalBroker = posBroker.reduce((s,i) => s + (i.ars||0), 0);
@@ -15493,8 +15508,7 @@ async function renderInvList() {
     });
     const chgBroker = sumPeso > 0 ? sumPond / sumPeso : null;
     const chgHtml = chgBroker != null
-      ? `<span style="font-size:var(--fs-xs);font-weight:600;color:${chgBroker>=0?P.green:P.red};margin-left:8px">${chgBroker>=0?'▲':'▼'} ${chgBroker>=0?'+':''}${chgBroker.toFixed(1)}% hoy</span>`
-      : '';
+      ? `<span class="gt-per-s" style="color:${colorRes(chgBroker)};font-weight:700">${pctTxt(chgBroker)} hoy</span>` : '';
 
     // Agrupar por ticker dentro del broker
     const porTickerBroker = {};
@@ -15511,40 +15525,28 @@ async function renderInvList() {
 
     const posicionesHtml = tickersDelBroker.map((ticker, ti) => {
       const posTicker = porTickerBroker[ticker];
-      const esUltimo = ti === tickersDelBroker.length - 1;
-      const sep = esUltimo ? '' : 'border-bottom:2px solid var(--border2);margin-bottom:6px;padding-bottom:2px';
-      if (posTicker.length === 1) return `<div style="${sep}">${filaPosicion(posTicker[0])}</div>`; // un solo lote: sin sub-header, directo
+      if (posTicker.length === 1) return filaPosicion(posTicker[0]); // un solo lote: directo
       const totalTicker = posTicker.reduce((s,i) => s + (i.ars||0), 0);
       const costoTicker = posTicker.reduce((s,i) => s + (i.costo||i.ars||0), 0);
-      const rendTicker  = costoTicker > 0 ? (totalTicker - costoTicker) / costoTicker : 0;
-      const colorRend   = rendTicker >= 0 ? 'var(--green)' : 'var(--red)';
-      return `
-      <div style="${sep}">
-        <div style="margin:6px 0 2px;padding:4px 8px;background:var(--s2);border-radius:6px;display:flex;justify-content:space-between;align-items:center">
-          <span style="font-weight:700;font-family:var(--fh);font-size:var(--fs-sm)">${ticker}</span>
-          <div style="text-align:right">
-            <div style="font-size:var(--fs-xs);color:var(--muted)">${posTicker.length} lotes · ${fmt(totalTicker)}</div>
-            <div style="font-size:var(--fs-xs);color:${colorRend};font-weight:600">${rendTicker>=0?'+':''}${(rendTicker*100).toFixed(1)}% combinado</div>
-          </div>
-        </div>
+      const g = totalTicker - costoTicker;
+      return `<div class="iv-lotes">
+        <div class="pl-cab" style="margin:0"><div><span class="gt-per-n">${ticker}</span><div class="gt-per-s">${posTicker.length} lotes juntos</div></div>
+          <span class="gt-per-r"><span class="gt-per-v iv-v">${fmt(totalTicker)}</span><span class="gt-per-s" style="color:${colorRes(g)};font-weight:700">${costoTicker > 0 ? pctTxt(g / costoTicker * 100) : ''}</span></span></div>
         ${posTicker.map(filaPosicion).join('')}
       </div>`;
     }).join('');
 
+    const peso = totalVivas > 0 ? totalBroker / totalVivas * 100 : 0;
     return `
-    <div style="margin-bottom:10px;border:1px solid var(--border2);border-radius:10px;overflow:hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;padding:10px 12px;background:var(--s2)" onclick="toggleInvPosGroup('${pbid}')">
-        <div style="display:flex;align-items:center;gap:8px">
-          <span id="${pbid}-chevron" style="color:var(--muted);font-size:var(--fs-sm);transition:transform .2s">▶</span>
-          <span class="tag" style="font-size:var(--fs-sm);padding:3px 9px">${broker}</span>
-          <span style="font-size:var(--fs-xs);color:var(--muted)">${posBroker.length} posic.</span>
-        </div>
-        <div style="text-align:right">
-          <div style="font-family:var(--fh);font-size:1.05rem;font-weight:700;color:var(--green)">${fmt(totalBroker)}</div>
-          ${chgHtml ? `<div>${chgHtml}</div>` : ''}
-        </div>
-      </div>
-      <div id="${pbid}" style="display:none;padding:6px 12px 4px">${posicionesHtml}</div>
+    <div class="iv-br">
+      <button type="button" class="gt-per" onclick="toggleInvPosGroup('${pbid}')">
+        ${bancoBadge(broker, 42)}
+        <span class="gt-per-m"><span class="gt-per-n">${broker}</span><span class="gt-per-s">${posBroker.length} ${posBroker.length === 1 ? 'posición' : 'posiciones'} · ${peso > 0 && peso < 1 ? '<1' : Math.round(peso)}%</span></span>
+        <span class="gt-per-r"><span class="gt-per-v iv-v">${fmt(totalBroker)}</span>${chgHtml}</span>
+        <span class="gt-per-c" id="${pbid}-chevron">▶</span>
+      </button>
+      <div class="gt-cat-b" style="height:5px;margin-bottom:10px"><i style="width:${peso.toFixed(1)}%;background:linear-gradient(90deg,#0b2545,#0f5e7d)"></i></div>
+      <div id="${pbid}" style="display:none;padding-bottom:6px">${posicionesHtml}</div>
     </div>`;
   }).join('');
 
@@ -15583,8 +15585,7 @@ async function renderInvList() {
       ${fallidos.length ? `<button onclick="reintentarCotizaciones()" class="btn btn-full" style="margin-top:10px;font-size:var(--fs-sm);padding:8px">⟳ Reintentar ahora</button>` : ''}
     </div>`;
 
-  document.getElementById('inv-list').innerHTML = pnlBanner +
-    `<div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px;text-align:right">Cotizaciones: ${tsLabel}</div>` +
+  document.getElementById('inv-list').innerHTML =
     avisoCotiz +
     (vacioHtml || portafolioHtml);
 
@@ -15607,24 +15608,14 @@ async function renderInvList() {
 
     document.getElementById('inv-movs').innerHTML = movsOrdenados.map(m => {
       const esVenta  = m.tipo === 'venta';
-      const icon     = esVenta ? '📤 Venta' : '📥 Compra';
-      const pnlStr   = (esVenta && m.pnl != null)
-        ? ` <span style="color:${m.pnl>=0?P.green:P.red};font-size:var(--fs-xs)">(${m.pnl>=0?'+':''}${fmt(m.pnl)})</span>`
-        : '';
-      // Compra: neutro, no es pérdida. Venta: coloreada por el P&L real si lo tenemos.
-      const montoColor = esVenta
-        ? (m.pnl != null ? (m.pnl>=0?P.green:P.red) : 'var(--muted2)')
-        : 'var(--muted2)';
-      const brokerTag = m.broker ? ` <span class="tag">${m.broker}</span>` : '';
-      return `<div id="invmov-${m.ts}" style="padding:9px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm)">
-       <div style="display:flex;align-items:center;gap:10px">
-        <div style="flex:1;min-width:0">
-          <div style="color:var(--text);font-weight:700">${m.ticker} <span style="font-weight:400;color:var(--muted);font-size:var(--fs-xs)">${icon} · ${m.cant} nom. × ${fmt(m.precio)}</span>${pnlStr}${brokerTag}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${m.fecha}</div>
-        </div>
-        <div style="color:${montoColor};font-weight:700;white-space:nowrap">${esVenta?'+':'-'}${fmt(m.monto)}</div>
-        <button onclick="editarInvMov('${m.ts}')" title="Corregir"
-          style="background:none;border:none;color:var(--muted);font-size:1rem;padding:4px 2px;cursor:pointer;flex-shrink:0">✎</button>
+      return `<div id="invmov-${m.ts}" class="fl-tx">
+       <div class="iv-pos">
+        <span class="gt-av" style="width:36px;height:36px;font-size:1rem;background:linear-gradient(135deg,${esVenta ? '#0f766e,#14b8a6' : '#475569,#94a3b8'})">${esVenta ? '↑' : '↓'}</span>
+        <span class="gt-per-m"><span class="gt-per-n">${m.ticker}</span>
+          <span class="gt-per-s" style="white-space:normal">${esVenta ? 'Venta' : 'Compra'} de ${m.cant} a ${fmt(m.precio)}</span>
+          <span class="gt-per-s">${[m.fecha, m.broker].filter(Boolean).join(' · ')}</span></span>
+        <span class="gt-per-r"><span class="gt-per-v iv-v">${fmt(m.monto)}</span>${esVenta && m.pnl != null ? `<span class="gt-per-s" style="color:${colorRes(m.pnl)};font-weight:700">${m.pnl >= 0 ? 'ganaste' : 'perdiste'} ${fmt(m.pnl)}</span>` : ''}</span>
+        <button type="button" class="iv-lapiz" onclick="editarInvMov('${m.ts}')" title="Corregir" aria-label="Corregir">✎</button>
        </div>
        <div id="invmov-ed-${m.ts}" style="display:none"></div>
       </div>`;
@@ -15813,7 +15804,7 @@ function toggleInvEditor() {
     btn.style.color  = P.red;
   } else {
     ed.style.display = 'none';
-    btn.textContent  = '✏ Editar posiciones';
+    btn.textContent  = 'Editar posiciones';
     btn.style.color  = '';
   }
 }
