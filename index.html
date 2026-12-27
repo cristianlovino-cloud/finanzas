@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.9
+  CL-Finanzas v1.9.0
+  Pagos de tarjeta: cuentan en Flujo el día que salen de la cuenta y bajan lo que falta pagar del resumen
+  (y la línea de esa tarjeta en el Presupuesto, si el resumen ya está conciliado). Análisis los sigue cruzando
+  con su resumen, para no contarlos dos veces. Los ya cargados se corrigen solos.
+  Flujo: una sola lista de previsto y gastado, de mayor a menor.
+  --- v1.8.9 ---
   Flujo: previsto y gastado por categoría; la barra se llena con el gasto y marca en rojo lo que se pasó.
   --- v1.8.8 ---
   Flujo: el detalle por categoría muestra el desvío contra lo previsto, a cada lado de una línea central.
@@ -165,7 +170,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.9</title>
+<title>CL · Finanzas v1.9.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -274,6 +279,7 @@ let _alreadyLoaded = false;
 // ── refreshUI expuesta globalmente ──
 window.refreshUI = function() {
   const run = (fn) => { try { if (typeof fn==='function') fn(); } catch(e) {} };
+  run(ponerPagosEnSuFecha);
   run(updateOverview); run(renderPlanSections); run(renderFlujo);
   run(renderRecentTxs); run(renderCuentas); run(updateMediosDePago);
   run(updateOverviewSaldos); run(updatePatrimonio);
@@ -1442,6 +1448,7 @@ button[style*="background: var(--green)"]{
 .cg-rec button{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid var(--border2);background:none;color:var(--muted);font-size:1rem;cursor:pointer}
 .tj-tot{text-align:right;line-height:1.2}
 .tj-tot b{display:block;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.6rem*var(--fnk,1));white-space:nowrap;font-variant-numeric:tabular-nums}
+.tj-tot small{display:block;font-size:var(--fs-xs);color:var(--bonif);font-weight:600}
 .tj-tot b.usd{font-size:calc(1.25rem*var(--fnk,1))}
 .gt-mes::first-letter{text-transform:uppercase}
 .gt-rep{margin-bottom:14px;border:2px solid var(--orange)}
@@ -1471,9 +1478,10 @@ button[style*="background: var(--green)"]{
 .pr-b i.ex{background:linear-gradient(90deg,#be123c,#fb7185);border-left:2px solid var(--s1)}
 .pr-p{font-size:var(--fs-sm);color:var(--muted)}
 .pr-p b{color:var(--text)}
-.pr-g{display:flex;justify-content:space-between;padding:14px 0 2px;font-size:var(--fs-md);font-weight:700}
+.pr-b i.sp{background:linear-gradient(90deg,#b45309,#f59e0b)}
+.pr:last-child{border-bottom:none}
 .dv-tot .pr-b{height:8px;margin:5px 0 4px}
-.dv-sp{display:flex;justify-content:space-between;padding:14px 0 4px;font-size:var(--fs-md);font-weight:700;color:var(--orange)}
+
 .fl-sin summary{padding:13px 0 6px;cursor:pointer;font-size:var(--fs-sm);font-weight:700;color:var(--muted);list-style-position:inside}
 .fl-sin summary b{float:right;color:var(--text)}
 .gt-orden{flex-shrink:0;border:1px solid var(--border2);background:var(--s2);color:var(--text);border-radius:12px;padding:0 13px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
@@ -2900,7 +2908,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.9</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.0</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4857,30 +4865,22 @@ function renderFlujo() {
     if (rb && rb.style.display !== 'none' && typeof renderReasignar === 'function') renderReasignar();
   }, 0);
 
-  const conGasto = filasData.filter(f => f.rv !== 0), sinGasto = filasData.filter(f => f.rv === 0 && f.pv > 0).sort((a, b) => b.pv - a.pv);
-  const conPlan = conGasto.filter(f => f.pv > 0).map(f => ({ ...f, d: f.rv - f.pv }));
-  const sinPlan = conGasto.filter(f => !(f.pv > 0));
-  const seFue = f => f.d > f.pv * 0.05; // hasta 5% de más se considera dentro de lo previsto
-  const pasadas = conPlan.filter(seFue).sort((a, b) => b.d - a.d);
-  const bien = conPlan.filter(f => !seFue(f)).sort((a, b) => b.rv - a.rv);
+  // Una sola lista: de lo que más se gastó a lo que menos; lo que no tuvo gastos, al final por lo previsto.
+  const lista = filasData.filter(f => f.rv !== 0 || f.pv > 0).map(f => ({ ...f, d: f.rv - f.pv })).sort((a, b) => b.rv - a.rv || b.pv - a.pv);
   const cerrado = mes < getCurMes();
-  const filaPr = f => `<div class="pr">
-      <div class="fl-cat-t"><span class="gt-per-n">${f.cat}</span>
-        <b class="pr-e" style="color:${seFue(f) ? 'var(--red)' : f.d < -0.5 ? 'var(--bonif)' : 'var(--muted)'}">${Math.abs(f.d) < 0.5 ? 'Justo' : f.d > 0 ? '+' + fmt(f.d) : (cerrado ? 'Sobró ' : Math.round(-f.d) === 1 ? 'Queda ' : 'Quedan ') + fmt(f.d)}</b></div>
-      ${barraPr(f.rv, f.pv)}
+  const filaPr = f => {
+    const sinPlan = !(f.pv > 0), pasado = !sinPlan && f.d > f.pv * 0.05; // hasta 5% no amerita rojo
+    const estado = sinPlan ? 'Sin presupuesto' : Math.abs(f.d) < 0.5 ? 'Justo' : f.d > 0 ? '+' + fmt(f.d)
+      : (cerrado ? 'Sobró ' : Math.round(-f.d) === 1 ? 'Queda ' : 'Quedan ') + fmt(f.d);
+    const color = sinPlan ? 'var(--orange)' : pasado ? 'var(--red)' : f.d < -0.5 ? 'var(--bonif)' : 'var(--muted)';
+    return `<div class="pr">
+      <div class="fl-cat-t"><span class="gt-per-n">${f.cat}</span><b class="pr-e" style="color:${color}">${estado}</b></div>
+      ${sinPlan ? '<div class="pr-b"><i class="sp" style="width:100%"></i></div>' : barraPr(f.rv, f.pv)}
       <div class="fl-cat-t pr-p"><span>Gastado <b>${f.rv < 0 ? '−' : ''}${fmt(f.rv)}</b></span><span>${f.ajuste ? `<span style="color:var(--blue)">⇄ ${f.ajuste > 0 ? '+' : '−'}${fmt(f.ajuste)}</span> · ` : ''}Previsto <b>${fmt(f.pv)}</b></span></div>
     </div>`;
-  const grupoPr = (tit, lista, extra, color) => lista.length ? `<div class="pr-g"${color ? ` style="color:${color}"` : ''}><span>${tit}</span><span>${extra}</span></div>${lista.map(filaPr).join('')}` : '';
-  document.getElementById('flujo-tbody').innerHTML =
-    (!conGasto.length ? '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos registrados. Usá ＋ para cargar.</div>' : '') +
-    grupoPr(`Te pasaste en ${pasadas.length}`, pasadas, '+' + fmt(pasadas.reduce((s, f) => s + f.d, 0)), 'var(--red)') +
-    grupoPr('Dentro de lo previsto', bien, bien.length) +
-    (sinPlan.length ? `<div class="dv-sp"><span>Sin presupuesto</span><span>${fmt(sinPlan.reduce((s, f) => s + f.rv, 0))}</span></div>
-      ${sinPlan.map(f => `<div class="fl-cat-t" style="padding:7px 0;font-size:var(--fs-sm)"><span>${f.cat}</span><b>${f.rv < 0 ? '−' : ''}${fmt(f.rv)}</b></div>`).join('')}` : '') +
-    (sinGasto.length ? `<details class="fl-sin" ${window._flSinAbierto ? 'open' : ''} ontoggle="window._flSinAbierto=this.open">
-      <summary>Sin gastos todavía (${sinGasto.length}) <b>${fmt(sinGasto.reduce((s, f) => s + f.pv, 0))}</b></summary>
-      ${sinGasto.map(f => `<div class="fl-cat-t" style="padding:8px 0;font-size:var(--fs-sm)"><span>${f.cat}</span><span style="color:var(--muted)">${fmt(f.pv)}</span></div>`).join('')}
-    </details>` : '');
+  };
+  document.getElementById('flujo-tbody').innerHTML = lista.length ? lista.map(filaPr).join('')
+    : '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos ni presupuesto en este mes.</div>';
 
   // Transacciones del mes
   const txs = getTxs(mes);
@@ -4892,18 +4892,15 @@ function renderFlujo() {
     .map(({ tx, i }) => {
       const isIng = tx.tipo === 'ingreso', cat = normalizeCat(tx.cat) || 'Sin categoría';
       const t = tx.pagoTc && getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId);
-      const real = tx.pagoTc && tx.pagoTc.fechaReal;
-      const adelantado = real && real.slice(0, 7) !== String(tx.fecha).slice(0, 7);
       const ico = t ? bancoBadge(t.nombre, 38)
         : `<span class="gt-av" style="width:38px;height:38px;font-size:1rem;background:linear-gradient(135deg,${isIng ? '#0f766e,#14b8a6' : '#475569,#94a3b8'})">${isIng ? '↓' : cat.charAt(0).toUpperCase()}</span>`;
       return `<div class="fl-tx">
         <button type="button" class="gt-per" style="padding:0" onclick="openEditModal('${flujoMes2}',${i})">
           ${ico}
           <span class="gt-per-m"><span class="gt-per-n">${t ? 'Pago ' + t.nombre : tx.desc}</span>
-            <span class="gt-per-s">${adelantado ? `Pagado el ${dm(real)}, vence el ${dm(tx.fecha)}` : `${dm(tx.fecha)} · ${cat}`}</span></span>
+            <span class="gt-per-s">${t ? `${dm(tx.fecha)} · del resumen que cierra el ${dm(tx.pagoTc.cierre)}` : `${dm(tx.fecha)} · ${cat}`}</span></span>
           <span class="gt-per-v" style="${isIng ? 'color:var(--bonif)' : ''}">${isIng ? '+' : ''}${gtMontoTxt(tx)}</span>
         </button>
-        ${adelantado ? `<div class="gt-per-s" style="margin:4px 0 0 50px">Cuenta en ${mesLabel(mes)} porque ahí vence el resumen del ${dm(tx.pagoTc.cierre)}. De la cuenta salió el ${dm(real)}.</div>` : ''}
         ${tx.pagoTc ? htmlPagoAnterior(tx) : ''}
       </div>`;
     }).join('') || '<div style="text-align:center;color:var(--muted);padding:16px">Sin movimientos en este mes</div>';
@@ -7428,9 +7425,7 @@ function actualizarPresupuestoTrasConciliar(tarjetaId, cierre, conciliado) {
 
   // Recalcular la línea como suma de TODOS los aportes vigentes de esa categoría en ese mes
   // (puede haber más de una tarjeta apuntando a la misma categoría)
-  const sumaCategoria = Object.values(contribs)
-    .filter(c => c.mesDePago === mesDePago && c.label === label)
-    .reduce((s, c) => s + c.monto, 0);
+  const sumaCategoria = sumaAportesTc(contribs, mesDePago, label);
 
   const planes = DB.get('plans', {});
   const plan = planes[mesDePago] ? planes[mesDePago] : JSON.parse(JSON.stringify(getPlan(mesDePago)));
@@ -7616,9 +7611,7 @@ function aplicarApilados() {
   afectados.forEach(k => {
     const mes   = k.slice(0, k.indexOf('|'));
     const label = k.slice(k.indexOf('|') + 1);
-    const suma = Object.values(contribs)
-      .filter(c => c.mesDePago === mes && c.label === label)
-      .reduce((s, c) => s + c.monto, 0);
+    const suma = sumaAportesTc(contribs, mes, label);
 
     const plan = planes[mes] ? planes[mes] : JSON.parse(JSON.stringify(getPlan(mes)));
     const filas = [];
@@ -7968,11 +7961,13 @@ function renderGastosTarjetas() {
         </div>`).join('')}
     </div>` : '';
 
+  const pagadoMes = gruposEsteMes.reduce((s, gr) => s + pagosDePeriodo(gr.tarjeta.id, gr.cierre).ars, 0);
   const headerHtml = `
     <div class="gt-hero">
       <div class="gt-hero-t">Este mes, por conciliar</div>
       <div class="gt-hero-n">${gtMontoTxt({ monto: totalEsteMesARS })}</div>
       ${totalEsteMesUSD > 0 ? `<div class="gt-hero-usd">+ U$S ${Number(totalEsteMesUSD).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
+      ${pagadoMes > 0 ? `<div class="gt-hero-f">Ya pagaste ${fmt(pagadoMes)}: <b>faltan ${gtMontoTxt({ monto: totalEsteMesARS - pagadoMes })}</b></div>` : ''}
       ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${numUsd(Number(totalFuturoUSD))}` : ''}</b></div>` : ''}
     </div>` + htmlComprasRepetidas() + renderTotalesPorPersona(gruposEsteMes);
 
@@ -8155,10 +8150,15 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
   const tarjetasDisponiblesEdit = getTarjetas();
   const totalARS = grupo.gastos.filter(g => g.moneda !== 'USD').reduce((s,g) => s + (g.monto||0), 0);
   const totalUSD = grupo.gastos.filter(g => g.moneda === 'USD').reduce((s,g) => s + (g.monto||0), 0);
+  // Sin conciliar se muestra lo que falta pagar: consumos menos lo ya pagado de este resumen
+  const pgs = estaConciliado ? { ars: 0, usd: 0 } : pagosDePeriodo(grupo.tarjeta.id, grupo.cierre);
+  const faltaARS = totalARS - pgs.ars, faltaUSD = totalUSD - pgs.usd;
   // Pesos arriba y dólares abajo, para que los importes queden en columna entre tarjetas
-  const conPesos = !(totalUSD > 0) || Math.round(totalARS) !== 0;
-  const totalLabel = (conPesos ? `<b>${gtMontoTxt({ monto: totalARS })}</b>` : '')
-    + (totalUSD > 0 ? `<b class="${conPesos ? 'usd' : ''}">${gtMontoTxt({ monto: totalUSD, moneda: 'USD' })}</b>` : '');
+  const conPesos = !(faltaUSD > 0) || Math.round(faltaARS) !== 0;
+  const pagadoTxt = [pgs.ars ? fmt(pgs.ars) : '', pgs.usd ? fmtUsdPago(pgs.usd) : ''].filter(Boolean).join(' y ');
+  const totalLabel = (conPesos ? `<b>${gtMontoTxt({ monto: faltaARS })}</b>` : '')
+    + (faltaUSD > 0 ? `<b class="${conPesos ? 'usd' : ''}">${gtMontoTxt({ monto: faltaUSD, moneda: 'USD' })}</b>` : '')
+    + (pagadoTxt ? `<small>ya pagaste ${pagadoTxt}</small>` : '');
   const fechaCierreLabel = new Date(grupo.cierre + 'T00:00:00').toLocaleDateString('es-AR', {day:'2-digit', month:'long', year:'numeric'});
 
   // Cuánto de ese total son bonificaciones: ya están restadas, se informan para que se vea
@@ -8295,20 +8295,71 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
 // La tarjeta no tiene "cuenta" propia: los consumos se agrupan por período de cierre y el
 // pago es una tx tipo 'tc' que sale de una cuenta bancaria. Para que un pago hecho ANTES
 // del vencimiento cruce con el resumen correcto:
-//   · la plata sale de la cuenta en el momento (saldo e historial con la fecha real), y
-//   · la tx se imputa al MES DE VENCIMIENTO de ese cierre (mesDePagoDeCierre), que es donde
-//     Análisis / Evolución por categoría cruzan el pago contra el desglose del resumen.
-//     Imputarla al mes real dejaba el adelanto como gasto extra en ese mes y lo volvía a
-//     contar en el mes del vencimiento (doble conteo).
+//   · la tx lleva la fecha en que la plata salió de la cuenta, y cuenta en ese mes en Flujo;
+//   · baja lo que falta pagar de ese resumen (pagosDePeriodo) y, si el resumen ya está en el
+//     Presupuesto y el pago fue en un mes anterior al del vencimiento, también esa línea;
+//   · Evolución por categoría la cruza por el mes de pago de SU RESUMEN (txsPorMesDeResumen):
+//     por la fecha real, el adelanto aparecería como gasto extra encima del desglose.
 // La fuente de verdad es la propia tx (campo pagoTc): si se borra desde Flujo, el pago
 // desaparece también de la tarjeta, sin registros paralelos que se desfasen.
 // ARS y USD nunca se mezclan.
 // ══════════════════════════════════════════════════════════════════════
-function fechaImputacionPagoTc(tarjetaId, cierre, fechaReal) {
-  const mesPago = mesDePagoDeCierre(cierre, tarjetaId);
-  if (fechaReal && fechaReal.slice(0, 7) >= mesPago) return fechaReal; // ya estamos en el mes del vencimiento
-  const d = diaVtoDeTarjeta(tarjetaId) || 1;
-  return mesPago + '-' + String(d).padStart(2, '0');
+// Pagos en pesos de un resumen hechos en un mes anterior al de su vencimiento
+function anticipadoDeResumen(key, mesDePago) {
+  const k = key.indexOf('|');
+  return pagosDePeriodo(key.slice(0, k), key.slice(k + 1)).lista
+    .filter(({ mes, tx }) => mes < mesDePago && tx.moneda !== 'USD')
+    .reduce((s, { tx }) => s + (parseFloat(tx.monto) || 0), 0);
+}
+// Lo que falta pagar en ese mes de los resúmenes de una línea del Presupuesto
+function sumaAportesTc(contribs, mes, label) {
+  return Math.round(Object.keys(contribs).filter(k => contribs[k].mesDePago === mes && contribs[k].label === label)
+    .reduce((s, k) => s + Math.max(0, contribs[k].monto - anticipadoDeResumen(k, mes)), 0));
+}
+// Ejecuta un cambio en los pagos y corre las líneas del Presupuesto por la diferencia. Se ajusta
+// por diferencia, sin recalcular, para respetar lo que se haya corregido a mano.
+function conAjusteDePresupuesto(cambio) {
+  const contribs = DB.get('tc_contribs_presupuesto', {});
+  const lineas = [...new Set(Object.values(contribs).filter(c => c && c.mesDePago).map(c => c.mesDePago + '|' + c.label))];
+  const foto = () => lineas.map(x => { const k = x.indexOf('|'); return sumaAportesTc(contribs, x.slice(0, k), x.slice(k + 1)); });
+  const antes = foto();
+  cambio();
+  const despues = foto(), planes = DB.get('plans', {});
+  let toco = false;
+  lineas.forEach((x, n) => {
+    const d = despues[n] - antes[n], k = x.indexOf('|'), plan = planes[x.slice(0, k)];
+    const fila = d && plan && [...plan.fijos, ...plan.vars].find(r => r.l === x.slice(k + 1));
+    if (fila) { fila.v = Math.max(0, (parseFloat(fila.v) || 0) + d); toco = true; }
+  });
+  if (!toco) return;
+  DB.set('plans', planes);
+  if (typeof curMes !== 'undefined' && planes[curMes]) { curPlan = JSON.parse(JSON.stringify(planes[curMes])); if (typeof renderPlanSections === 'function') renderPlanSections(); }
+}
+// Hasta la v1.8.9 los pagos anticipados se guardaban en el mes del vencimiento: van a su fecha real.
+// No usa marca de "ya hecho": si vuelven datos viejos de un backup o de la nube, también los corrige.
+function ponerPagosEnSuFecha() {
+  const txsAll = DB.get('txs', {}), mover = [];
+  Object.keys(txsAll).forEach(mes => (txsAll[mes] || []).forEach(tx => {
+    const real = tx && tx.pagoTc && tx.pagoTc.fechaReal;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(real || '') && (tx.fecha !== real || mes !== real.slice(0, 7))) mover.push({ mes, tx, real });
+  }));
+  if (!mover.length) return 0;
+  conAjusteDePresupuesto(() => {
+    mover.forEach(({ mes, tx, real }) => {
+      txsAll[mes] = txsAll[mes].filter(x => x !== tx);
+      tx.fecha = real;
+      if (/^Pago anticipado hecho el /.test(tx.notas || '')) tx.notas = '';
+      (txsAll[real.slice(0, 7)] = txsAll[real.slice(0, 7)] || []).unshift(tx);
+    });
+    DB.set('txs', txsAll);
+  });
+  return mover.length;
+}
+// Movimientos de un mes, con cada pago de tarjeta en el mes en que vence su resumen
+function txsPorMesDeResumen(mes) {
+  const de = tx => mesDePagoDeCierre(tx.pagoTc.cierre, tx.pagoTc.tarjetaId), txsAll = DB.get('txs', {}), r = [];
+  Object.keys(txsAll).forEach(m => (txsAll[m] || []).forEach(tx => { if (tx && (tx.pagoTc ? de(tx) : m) === mes) r.push(tx); }));
+  return r;
 }
 
 function pagosDePeriodo(tarjetaId, cierre) {
@@ -8345,19 +8396,14 @@ async function moverPagoTc(ts, cierreNuevo) {
   if (!mes) return;
   const i = txsAll[mes].findIndex(x => x && x.ts === ts && x.pagoTc), tx = txsAll[mes][i];
   if (!cierreNuevo) { tx.pagoTc.revisado = true; DB.set('txs', txsAll); refrescarTrasPagoTc(); return; }
-  const t = getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId), real = tx.pagoTc.fechaReal || tx.fecha;
-  const fecha = fechaImputacionPagoTc(t.id, cierreNuevo, real), dma = f => f.split('-').reverse().join('/');
-  if (!(await appConfirm(`El pago de ${gtMontoTxt(tx)} de ${t.nombre} pasa del resumen ${dma(tx.pagoTc.cierre)} al ${dma(cierreNuevo)}.\n\nEn Flujo va a contar en ${mesLabel(fecha.slice(0, 7))} en vez de ${mesLabel(mes)}. El saldo de la cuenta no cambia.\n\nSi ese resumen ya lo habías cargado como pagado completo, no lo pases: quedaría dos veces.`))) return;
-  txsAll[mes].splice(i, 1);
-  Object.assign(tx, {
-    fecha, desc: `Pago ${t.nombre} (resumen ${dma(cierreNuevo)})`,
-    notas: fecha !== real ? `Pago anticipado hecho el ${dma(real)}` : '',
-    pagoTc: { ...tx.pagoTc, cierre: cierreNuevo, fechaReal: real, revisado: true },
+  const t = getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId), dma = f => f.split('-').reverse().join('/');
+  if (!t || !(await appConfirm(`El pago de ${gtMontoTxt(tx)} de ${t.nombre} pasa del resumen ${dma(tx.pagoTc.cierre)} al ${dma(cierreNuevo)}.\n\nDeja de descontarse de lo que falta pagar del resumen ${dma(tx.pagoTc.cierre)}. La fecha y el saldo de la cuenta no cambian.`))) return;
+  conAjusteDePresupuesto(() => {
+    Object.assign(tx, { desc: `Pago ${t.nombre} (resumen ${dma(cierreNuevo)})`, pagoTc: { ...tx.pagoTc, cierre: cierreNuevo, revisado: true } });
+    DB.set('txs', txsAll);
   });
-  (txsAll[fecha.slice(0, 7)] = txsAll[fecha.slice(0, 7)] || []).unshift(tx);
-  DB.set('txs', txsAll);
   refrescarTrasPagoTc();
-  showToast(`✓ Listo: ahora cuenta en ${mesLabel(fecha.slice(0, 7))}`);
+  showToast('✓ Listo: quedó en el resumen del ' + dma(cierreNuevo));
 }
 
 function fmtUsdPago(n) { return 'U$S ' + (n % 1 === 0 ? n.toLocaleString('es-AR') : numUsd(Number(n))); }
@@ -8443,7 +8489,7 @@ function abrirPagoAnticipado(tarjetaId, cierre) {
     <div class="field"><label>Fecha en que pagaste</label>
       <input type="date" id="pa-fecha" class="fi" value="${hoyLocal()}"></div>
     <div style="font-size:var(--fs-xs);color:var(--muted);line-height:1.45;margin-bottom:12px">
-      La plata sale de la cuenta hoy. En Flujo y Análisis el pago cuenta en <b>${mesLabel(mesPago)}</b>, el mes del vencimiento, para cruzar con este resumen sin contarlo dos veces.
+      Sale de la cuenta y cuenta en Flujo en la fecha que pongas, y baja lo que falta pagar de este resumen.
     </div>
     <button class="btn btn-g btn-full" onclick="guardarPagoAnticipado()">✓ Registrar pago</button>
   </div>`;
@@ -8490,20 +8536,22 @@ function guardarPagoAnticipado() {
   if (!monto || monto <= 0) { showToast('Ingresá el monto pagado', P.red); return; }
   if (!cuenta) { showToast('Elegí de qué cuenta sale la plata', P.red); return; }
 
-  const fecha = fechaImputacionPagoTc(tarjetaId, cierre, fechaReal);
+  const fecha = fechaReal;
   const txMes = fecha.slice(0, 7);
   const cierreLbl = cierre.split('-').reverse().join('/');
   const desc = `Pago ${t.nombre} (resumen ${cierreLbl})`;
   const tx = {
     fecha, monto, desc, cat: categoriaPresupuestoTarjeta(t), medio: cuenta,
-    notas: fecha !== fechaReal ? `Pago anticipado hecho el ${fechaReal.split('-').reverse().join('/')}` : '',
+    notas: '',
     tipo: 'tc', moneda, ts: Date.now(),
     pagoTc: { tarjetaId, cierre, fechaReal },
   };
   const txsAll = DB.get('txs', {});
-  if (!txsAll[txMes]) txsAll[txMes] = [];
-  txsAll[txMes].unshift(tx);
-  DB.set('txs', txsAll);
+  conAjusteDePresupuesto(() => {
+    if (!txsAll[txMes]) txsAll[txMes] = [];
+    txsAll[txMes].unshift(tx);
+    DB.set('txs', txsAll);
+  });
   descontarDeCuenta(cuenta, monto, moneda, desc, tx.ts);
 
   cerrarPagoAnticipado();
@@ -8524,7 +8572,7 @@ async function borrarPagoAnticipado(ts) {
     hecho = true;
   });
   if (!hecho) return;
-  DB.set('txs', txsAll);
+  conAjusteDePresupuesto(() => DB.set('txs', txsAll));
   refrescarTrasPagoTc();
   showToast('✓ Pago borrado');
 }
@@ -14467,7 +14515,7 @@ function renderEvolCategorias() {
   meses.forEach((m, i) => {
     const mes = yr + '-' + m;
 
-    const txsMes = getTxs(mes);
+    const txsMes = txsPorMesDeResumen(mes);
     let pagoTcDelMes = 0;
     // Además del tipo 'tc' dedicado, tratamos igual cualquier gasto manual categorizado
     // como "Tarjetas de Créditos" (o variantes de acentos/mayúsculas) — es la forma en que
@@ -16890,7 +16938,7 @@ function saveEditTx() {
   const newMedio = medioEl ? medioEl.value : txsAll[mes][idx].medio;
 
   const oldTx = txsAll[mes][idx]; // se guarda ANTES de pisarla, para poder revertir su efecto en el saldo
-  const tx = { ...oldTx, fecha: newFecha, monto: newMonto, desc: newDesc, cat: newCat, medio: newMedio };
+  const tx = { ...oldTx, ...(oldTx.pagoTc ? { pagoTc: { ...oldTx.pagoTc, fechaReal: newFecha } } : {}), fecha: newFecha, monto: newMonto, desc: newDesc, cat: newCat, medio: newMedio };
 
   // Corregir el saldo de cuenta: sacar el efecto de la versión vieja, meter el de la nueva
   // (cubre cambio de monto, de medio, de tipo o de moneda, todo junto)
@@ -17469,6 +17517,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Unificar categorías de tarjeta en Presupuesto (BBVA MASTER+VISA → "TC BBVA", MUNI BLACK → "TC Municipal")
   try { migrarCategoriasTarjetaPresupuesto(); } catch (e) { console.warn('migrarCategoriasTarjetaPresupuesto error:', e); }
+
+  // Pagos de tarjeta: a la fecha en que salieron de la cuenta
+  try { ponerPagosEnSuFecha(); } catch (e) { console.warn('ponerPagosEnSuFecha error:', e); }
 
   // Mostrar el servicio real (Netflix, Spotify…) en vez de la categoría en los recurrentes ya cargados
   try { migrarServicioRecurrentes(); } catch (e) { console.warn('migrarServicioRecurrentes error:', e); }
