@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.1
+  CL-Finanzas v1.8.2
+  Resumen renovado y preparado para 2027 (el año estaba fijo en 2026). Pagos de tarjeta: Flujo explica
+  por qué cuentan en el mes del vencimiento y permite pasarlos al resumen anterior si eran de ese.
+  --- v1.8.1 ---
   Aviso de compras en cuotas repetidas en Tarjetas (se borra la que sobra sin tocar lo conciliado),
   cuotas esperando período agrupadas por compra, y Cuentas y Flujo con el diseño nuevo.
   --- v1.8.0 ---
@@ -145,7 +148,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.1</title>
+<title>CL · Finanzas v1.8.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1358,6 +1361,21 @@ button[style*="background: var(--green)"]{
 .gt-cat-v{font-weight:700;font-variant-numeric:tabular-nums}
 .gt-cat-b{grid-column:1/-1;height:5px;border-radius:3px;background:var(--s3);overflow:hidden}
 .gt-cat-b i{display:block;height:100%;border-radius:3px}
+.ov-l{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:10px}
+#page-overview .gt-cat-b i{width:0}
+.ov-tres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.ov-tres span{display:block;font-size:var(--fs-sm);color:var(--muted)}
+.ov-tres b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.45rem*var(--fnk,1));white-space:nowrap}
+.ov-anio{border:1px solid var(--border2);background:none;color:var(--muted);border-radius:20px;padding:5px 12px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
+.ov-anio.on{background:#0f5e7d;border-color:#0f5e7d;color:#fff}
+.ov-ley{display:flex;gap:16px;font-size:var(--fs-sm);color:var(--muted)}
+.ov-ley i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.fl-dos small{display:block;font-size:var(--fs-xs);opacity:.9}
+.fl-tx{padding:11px 0;border-bottom:1px solid var(--border)}
+.fl-tx .gt-per-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-aviso{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(251,146,60,.13);font-size:var(--fs-sm);line-height:1.4;color:var(--text)}
+.pg-aviso span{display:flex;gap:8px;margin-top:8px}
+.pg-aviso button{flex:1;border:1px solid var(--border2);background:var(--s1);color:var(--text);border-radius:10px;padding:9px 6px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
 .gt-mes::first-letter{text-transform:uppercase}
 .gt-rep{margin-bottom:14px;border:2px solid var(--orange)}
 .gt-rep-f{padding:10px 0;border-bottom:1px solid var(--border)}
@@ -1559,15 +1577,36 @@ button[style*="background: var(--green)"]{
   <!-- Aviso de sesión: lo primero que se ve si la app no está conectada a la nube -->
   <div id="aviso-sin-sesion" style="display:none"></div>
 
-  <!-- Year selector + summary bar -->
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-    <div style="display:flex;gap:8px;align-items:center">
-      <span style="font-size:var(--fs-sm);color:var(--muted)">Año:</span>
-      <button onclick="setOverviewYear('2024',this)" class="yr-btn" style="padding:4px 12px;border-radius:16px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:var(--fs-sm);cursor:pointer">2024</button>
-      <button onclick="setOverviewYear('2025',this)" class="yr-btn" style="padding:4px 12px;border-radius:16px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:var(--fs-sm);cursor:pointer">2025</button>
-      <button onclick="setOverviewYear('2026',this)" class="yr-btn active-yr" style="padding:4px 12px;border-radius:16px;border:1px solid var(--green);background:rgba(34,211,160,.1);color:var(--green);font-family:var(--fm);font-size:var(--fs-sm);cursor:pointer">2026</button>
+  <!-- Lo de hoy: qué tenés y qué falta pagar -->
+  <div class="gt-hero">
+    <div onclick="irATab('cuentas')" style="cursor:pointer">
+      <div class="gt-hero-t">En tus cuentas</div>
+      <div class="gt-hero-n" id="ov-saldo-ars">$0</div>
+      <div class="gt-hero-usd" id="ov-saldo-usd">U$S 0</div>
     </div>
-    <div id="yr-summary" style="font-size:var(--fs-sm);color:var(--muted)"></div>
+    <div id="ov-deuda" onclick="irATab('tarjetas')" style="cursor:pointer"></div>
+  </div>
+
+  <div id="ov-mes" style="margin-bottom:14px"></div>
+
+  <!-- El año -->
+  <div class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+      <div class="ct" style="margin-bottom:0">El año</div>
+      <div id="ov-anios" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+    </div>
+    <div class="gt-per-s" id="yr-summary" style="margin-bottom:6px"></div>
+    <span id="ov-mes-label" hidden></span><span id="ov-gas-sub" hidden></span>
+    <div class="ov-l"><span>Ingresos</span><b class="gt-per-v" id="ov-ing">$0</b></div>
+    <div class="gt-cat-b" style="height:8px"><i id="ov-ing-b" style="background:linear-gradient(90deg,#0f766e,#2dd4bf)"></i></div>
+    <div class="ov-l"><span>Gastos</span><b class="gt-per-v" id="ov-gas">$0</b></div>
+    <div class="gt-cat-b" style="height:8px"><i id="ov-gas-b" style="background:linear-gradient(90deg,#be123c,#fb7185)"></i></div>
+    <div class="ov-tres">
+      <div><span>Neto</span><b id="ov-neto">$0</b></div>
+      <div><span>Ahorro</span><b id="ov-tasa-ahorro">—</b></div>
+      <div onclick="irATab('inversiones')" style="cursor:pointer"><span>Inversiones</span><b id="ov-pat">$0</b></div>
+    </div>
+    <div class="gt-per-s" id="ov-tasa-ahorro-sub" style="margin-top:8px"></div>
   </div>
 
   <!-- ── ALERTS BANNER ── -->
@@ -1587,47 +1626,6 @@ button[style*="background: var(--green)"]{
   <div id="overview-analisis" style="margin-bottom:14px;display:none"></div>
 
 
-  <div class="kg">
-    <div class="kpi" style="--kc:var(--green)">
-      <div class="kl">Ingresos <span id="ov-mes-label">Mar 2026</span></div>
-      <div class="kv pos" id="ov-ing">$0</div>
-      <div class="ks">planificados</div>
-    </div>
-    <div class="kpi" style="--kc:var(--red)">
-      <div class="kl">Gastos reales</div>
-      <div class="kv neg" id="ov-gas">$0</div>
-      <div class="ks" id="ov-gas-sub">del mes</div>
-    </div>
-    <div class="kpi" style="--kc:var(--blue)">
-      <div class="kl">Neto libre</div>
-      <div class="kv" id="ov-neto">$0</div>
-      <div class="ks">ing − gastos − inv</div>
-    </div>
-    <div class="kpi" style="--kc:var(--purple)">
-      <div class="kl">Inversiones</div>
-      <div class="kv" style="color:var(--purple);font-size:1.1rem" id="ov-pat">$0</div>
-      <div class="ks">portafolio total</div>
-    </div>
-  </div>
-  <!-- Saldos de cuentas -->
-  <div class="kg kg3" style="margin-bottom:16px">
-    <div class="kpi" style="--kc:var(--green);cursor:pointer" onclick="go('cuentas',Array.from(document.querySelectorAll('.nb')).find(b=>b.textContent.includes('Cuentas')))">
-      <div class="kl">💵 Saldo ARS</div>
-      <div class="kv pos" id="ov-saldo-ars">$0</div>
-      <div class="ks" id="ov-saldo-ars-det">—</div>
-    </div>
-    <div class="kpi" style="--kc:var(--yellow);cursor:pointer" onclick="go('cuentas',Array.from(document.querySelectorAll('.nb')).find(b=>b.textContent.includes('Cuentas')))">
-      <div class="kl">🟡 Saldo USD</div>
-      <div class="kv" style="color:var(--yellow)" id="ov-saldo-usd">U$S 0</div>
-      <div class="ks" id="ov-saldo-usd-det">—</div>
-    </div>
-    <div class="kpi" style="--kc:var(--blue)">
-      <div class="kl">📊 Tasa ahorro</div>
-      <div class="kv" id="ov-tasa-ahorro" style="color:var(--blue)">—%</div>
-      <div class="ks" id="ov-tasa-ahorro-sub">ing − gastos / ing</div>
-    </div>
-  </div>
-
   <!-- CTA principal: cargar gasto -->
   <button class="btn-cta" onclick="ctaCargarGasto()" style="margin-bottom:16px">＋ CARGAR GASTO</button>
 
@@ -1641,9 +1639,7 @@ button[style*="background: var(--green)"]{
     <div class="card span2">
       <div class="ct">Evolución mensual
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          <button onclick="setMesAMesYear('2024',this)" class="yr-btn-mm" style="padding:3px 10px;border-radius:14px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:var(--fs-xs);cursor:pointer">2024</button>
-          <button onclick="setMesAMesYear('2025',this)" class="yr-btn-mm" style="padding:3px 10px;border-radius:14px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:var(--fs-xs);cursor:pointer">2025</button>
-          <button onclick="setMesAMesYear('2026',this)" class="yr-btn-mm yr-mm-active" style="padding:3px 10px;border-radius:14px;border:1px solid var(--green);background:rgba(34,211,160,.1);color:var(--green);font-family:var(--fm);font-size:var(--fs-xs);cursor:pointer">2026</button>
+          <span id="mm-anios" style="display:contents"></span>
           <span id="inflacion-badge" style="font-size:var(--fs-xs);color:var(--yellow);margin-left:4px"></span>
         </div>
       </div>
@@ -1656,9 +1652,6 @@ button[style*="background: var(--green)"]{
         <div style="display:flex;gap:6px;align-items:center">
           <button onclick="toggleConfigGrupos()" style="background:none;border:1px solid var(--border2);border-radius:12px;padding:3px 10px;font-size:var(--fs-xs);color:var(--muted);cursor:pointer">⚙ Grupos</button>
           <select id="evol-cat-year" onchange="renderEvolCategorias()" class="fi" style="font-size:var(--fs-xs);padding:3px 8px;width:auto">
-            <option value="2024">2024</option>
-            <option value="2025">2025</option>
-            <option value="2026" selected>2026</option>
           </select>
         </div>
       </div>
@@ -1813,11 +1806,8 @@ button[style*="background: var(--green)"]{
   <!-- Transacciones del mes -->
   <div class="card">
     <div class="ct">Transacciones del mes</div>
-    <div style="overflow-x:auto">
-      <table class="tbl">
-        <thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Monto</th><th style="width:60px"></th></tr></thead>
-        <tbody id="flujo-tx-tbody"></tbody>
-      </table>
+    <div>
+      <div id="flujo-tx-tbody"></div>
       <!-- Edit modal movido fuera de esta página — ver más abajo, después de cerrar page-flujo -->
     </div>
   </div>
@@ -2358,11 +2348,11 @@ button[style*="background: var(--green)"]{
 
   <div class="g2">
     <div class="card">
-      <div class="ct">Evolución patrimonial 2026</div>
+      <div class="ct">Evolución patrimonial del año</div>
       <canvas id="c-pat" height="200"></canvas>
     </div>
     <div class="card">
-      <div class="ct">Ahorro neto mensual 2026</div>
+      <div class="ct">Ahorro neto mensual del año</div>
       <canvas id="c-ahorro" height="200"></canvas>
     </div>
   </div>
@@ -2835,7 +2825,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.1</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.2</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4003,7 +3993,7 @@ function go(id, btn) {
   // Auto-refresh data when switching to key pages
   if (id === 'overview') {
     updateOverview();
-    setTimeout(() => buildEvolChart(overviewYear || '2026'), 100);
+    setTimeout(() => buildEvolChart(overviewYear), 100);
   }
   if (id === 'cargar')    { updateMediosDePago(); populateCatDropdown(); setTimeout(()=>{ const a=document.getElementById('ai-input'); if(a) a.focus(); },120); }
   if (id === 'flujo')       renderFlujo();
@@ -4835,16 +4825,28 @@ function renderFlujo() {
   // Transacciones del mes
   const txs = getTxs(mes);
   const flujoMes2 = mes;
-  document.getElementById('flujo-tx-tbody').innerHTML = txs.map((tx, i) => {
-    const isIng = tx.tipo === 'ingreso';
-    return `<tr>
-      <td>${tx.fecha}</td>
-      <td style="max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${tx.desc}</td>
-      <td><span class="tag">${normalizeCat(tx.cat)||'—'}</span></td>
-      <td class="${isIng?'pos':'neg'}">${isIng?'+':'-'}${fmt(tx.monto)}</td>
-      <td><button onclick="openEditModal('${flujoMes2}',${i})" style="background:none;border:1px solid var(--border);border-radius:5px;color:var(--muted2);cursor:pointer;padding:3px 8px;font-size:var(--fs-xs)">✏</button></td>
-    </tr>`;
-  }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">Sin transacciones en este mes</td></tr>';
+  const dm = f => String(f || '').split('-').reverse().slice(0, 2).join('/');
+  // El índice original se conserva: es el que usa el editor
+  document.getElementById('flujo-tx-tbody').innerHTML = txs.map((tx, i) => ({ tx, i }))
+    .sort((a, b) => String(b.tx.fecha).localeCompare(String(a.tx.fecha)))
+    .map(({ tx, i }) => {
+      const isIng = tx.tipo === 'ingreso', cat = normalizeCat(tx.cat) || 'Sin categoría';
+      const t = tx.pagoTc && getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId);
+      const real = tx.pagoTc && tx.pagoTc.fechaReal;
+      const adelantado = real && real.slice(0, 7) !== String(tx.fecha).slice(0, 7);
+      const ico = t ? bancoBadge(t.nombre, 38)
+        : `<span class="gt-av" style="width:38px;height:38px;font-size:1rem;background:linear-gradient(135deg,${isIng ? '#0f766e,#14b8a6' : '#475569,#94a3b8'})">${isIng ? '↓' : cat.charAt(0).toUpperCase()}</span>`;
+      return `<div class="fl-tx">
+        <button type="button" class="gt-per" style="padding:0" onclick="openEditModal('${flujoMes2}',${i})">
+          ${ico}
+          <span class="gt-per-m"><span class="gt-per-n">${t ? 'Pago ' + t.nombre : tx.desc}</span>
+            <span class="gt-per-s">${adelantado ? `Pagado el ${dm(real)}, vence el ${dm(tx.fecha)}` : `${dm(tx.fecha)} · ${cat}`}</span></span>
+          <span class="gt-per-v" style="${isIng ? 'color:var(--bonif)' : ''}">${isIng ? '+' : ''}${gtMontoTxt(tx)}</span>
+        </button>
+        ${adelantado ? `<div class="gt-per-s" style="margin:4px 0 0 50px">Cuenta en ${mesLabel(mes)} porque ahí vence el resumen del ${dm(tx.pagoTc.cierre)}. De la cuenta salió el ${dm(real)}.</div>` : ''}
+        ${tx.pagoTc ? htmlPagoAnterior(tx) : ''}
+      </div>`;
+    }).join('') || '<div style="text-align:center;color:var(--muted);padding:16px">Sin movimientos en este mes</div>';
 
   // ── Comparativa interanual ──
   (function renderInteranual() {
@@ -4871,22 +4873,12 @@ function renderFlujo() {
     const difSign  = difGas >= 0 ? '+' : '';
 
     card.innerHTML = `
-    <div class="g-comp3">
-      <div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">${MESES[parseInt(mo)-1]} ${prevYr}</div>
-        <div style="font-family:var(--fh);font-size:1rem;font-weight:700;color:var(--muted2)">${fmt(prevGas)}</div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">gastos reales</div>
-      </div>
-      <div style="text-align:center">
-        <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">${MESES[parseInt(mo)-1]} ${yr}</div>
-        <div style="font-family:var(--fh);font-size:1rem;font-weight:700;color:var(--text)">${fmt(realTotal)}</div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">este mes</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Variación</div>
-        <div style="font-family:var(--fh);font-size:1rem;font-weight:700;color:${difColor}">${difSign}${fmt(Math.abs(difGas))}</div>
-        ${difPct !== null ? `<div style="font-size:var(--fs-xs);color:${difColor};margin-top:2px">${difSign}${difPct.toFixed(1)}% interanual</div>` : ''}
-      </div>
+    <div style="color:var(--text)">
+      ${[[prevYr, prevGas, '#475569,#94a3b8'], [yr, realTotal, '#0b2545,#0f5e7d']].map(([y, v, c]) => `
+        <div class="fl-cat-t"><span class="gt-per-n">${MESES[parseInt(mo)-1]} ${y}</span><span class="gt-per-v">${fmt(v)}</span></div>
+        <div class="gt-cat-b" style="height:8px;margin:4px 0 12px"><i style="width:${(v / Math.max(prevGas, realTotal, 1) * 100).toFixed(1)}%;background:linear-gradient(90deg,${c})"></i></div>`).join('')}
+      <div class="gt-per-s">${mes >= getCurMes() ? `El mes ${mes > getCurMes() ? 'todavía no empezó' : 'no terminó'}: la comparación es parcial.`
+        : `Gastaste <b style="color:${difGas > 0 ? 'var(--red)' : 'var(--bonif)'}">${fmt(difGas)} ${difGas > 0 ? 'más' : 'menos'}</b>${difPct !== null ? ` (${difGas > 0 ? '+' : '−'}${Math.abs(difPct).toFixed(0)}%)` : ''}, sin ajustar por inflación.`}</div>
     </div>`;
   })();
 
@@ -4897,20 +4889,73 @@ function renderFlujo() {
 // ══════════════════════════════════════════════════════
 // OVERVIEW
 // ══════════════════════════════════════════════════════
-let overviewYear = '2026';
+const ANIO_ACTUAL = String(new Date().getFullYear());
+// Desde 2026 los datos salen de la app (planes + movimientos); antes, del histórico importado
+const anioConDatosApp = y => String(y) >= '2026';
+let overviewYear = ANIO_ACTUAL;
 
-function setOverviewYear(yr, btn) {
-  overviewYear = yr;
-  document.querySelectorAll('.yr-btn').forEach(b => {
-    b.style.borderColor = 'var(--border)';
-    b.style.background  = 'var(--s2)';
-    b.style.color       = 'var(--muted)';
-    b.classList.remove('active-yr');
+// Botones de año: se arman solos, así cada enero aparece el nuevo
+function pintarAnios() {
+  const anios = [];
+  for (let y = 2024; y <= +ANIO_ACTUAL; y++) anios.push(String(y));
+  const poner = (id, fn, sel) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = anios.slice(-4).map(y => `<button type="button" class="ov-anio${y === sel ? ' on' : ''}" onclick="${fn}('${y}')">${y}</button>`).join('');
+  };
+  poner('ov-anios', 'setOverviewYear', overviewYear);
+  poner('mm-anios', 'setMesAMesYear', _mesAMesYear);
+  const ec = document.getElementById('evol-cat-year');
+  if (ec && !ec.options.length) ec.innerHTML = anios.map(y => `<option value="${y}"${y === ANIO_ACTUAL ? ' selected' : ''}>${y}</option>`).join('');
+}
+
+// Lo que falta pagar de tarjetas: los resúmenes que cerraron y todavía no vencieron, y el que
+// está corriendo. Descuenta los pagos registrados con "Pagar". ARS y USD por separado.
+function vencimientoDeCierre(cierre, tarjetaId) {
+  return mesDePagoDeCierre(cierre, tarjetaId) + '-' + String(diaVtoDeTarjeta(tarjetaId) || 10).padStart(2, '0');
+}
+function deudaTarjetas() {
+  const hoy = hoyLocal(), r = { vencer: { ars: 0, usd: 0, vto: null }, curso: { ars: 0, usd: 0 } };
+  agruparGastosPorPeriodo().forEach(gr => {
+    if (gr.esHuerfano || gr.esEsperando) return;
+    const p = periodosOrdenados(gr.tarjeta).find(x => x.cierre === gr.cierre);
+    if (!p || !p.inicio || p.inicio > hoy) return;
+    const vto = vencimientoDeCierre(gr.cierre, gr.tarjeta.id);
+    const donde = gr.cierre >= hoy ? r.curso : vto >= hoy ? r.vencer : null;
+    if (!donde) return;
+    const pg = pagosDePeriodo(gr.tarjeta.id, gr.cierre), suma = usd => gr.gastos.filter(g => (g.moneda === 'USD') === usd).reduce((s, g) => s + (parseFloat(g.monto) || 0), 0);
+    donde.ars += Math.max(0, suma(false) - pg.ars);
+    donde.usd += Math.max(0, suma(true) - pg.usd);
+    if (donde === r.vencer && (!donde.vto || vto < donde.vto)) donde.vto = vto;
   });
-  btn.style.borderColor = 'var(--green)';
-  btn.style.background  = 'rgba(34,211,160,.1)';
-  btn.style.color       = 'var(--green)';
-  btn.classList.add('active-yr');
+  return r;
+}
+
+function renderResumenHoy() {
+  const el = document.getElementById('ov-deuda');
+  if (el) {
+    let d = null;
+    try { d = deudaTarjetas(); } catch (e) { console.warn('deuda tarjetas:', e); }
+    const usd = v => v >= 0.005 ? `<small>+ ${gtMontoTxt({ monto: v, moneda: 'USD' })}</small>` : '';
+    el.innerHTML = d ? `<div class="fl-dos">
+      <div><span>Tarjetas por vencer</span><b>${fmt(d.vencer.ars)}</b>${usd(d.vencer.usd)}${d.vencer.vto ? `<small>la primera, el ${d.vencer.vto.split('-').reverse().slice(0, 2).join('/')}</small>` : ''}</div>
+      <div><span>Resumen en curso</span><b>${fmt(d.curso.ars)}</b>${usd(d.curso.usd)}</div>
+    </div>` : '';
+  }
+  const m = document.getElementById('ov-mes');
+  if (m) {
+    const mes = getCurMes(), pt = planTotals(getPlan(mes)), { total } = txTotals(mes);
+    const uso = pt.gastos > 0 ? total / pt.gastos * 100 : 0, dif = total - pt.gastos;
+    m.innerHTML = `<div class="card" onclick="setGlobalMes('${mes}');irATab('flujo')" style="cursor:pointer">
+      <div class="ov-l" style="margin-top:0"><span class="ct" style="margin:0">Gastaste en ${mesLabel(mes)}</span><b class="gt-per-v">${fmt(total)}</b></div>
+      ${pt.gastos > 0 ? `<div class="gt-cat-b" style="height:9px;margin:8px 0 6px"><i style="width:${Math.min(uso, 100).toFixed(1)}%;background:linear-gradient(90deg,${dif > 0 ? '#be123c,#fb7185' : uso > 85 ? '#b45309,#fbbf24' : '#0f766e,#2dd4bf'})"></i></div>
+      <div class="ov-l gt-per-s" style="margin-top:0"><span>${Math.round(uso)}% de ${fmt(pt.gastos)}</span><b style="color:${dif > 0 ? 'var(--red)' : 'var(--bonif)'}">${dif > 0 ? 'Te pasaste ' : 'Te quedan '}${fmt(dif)}</b></div>` : '<div class="gt-per-s">Sin presupuesto cargado este mes</div>'}
+    </div>`;
+  }
+}
+
+function setOverviewYear(yr) {
+  overviewYear = yr;
+  pintarAnios();
   updateOverview();
   buildEvolChart(yr);
 }
@@ -8211,6 +8256,42 @@ function pagosDePeriodo(tarjetaId, cierre) {
   return r;
 }
 
+// Un pago hecho después del cierre anterior y antes de que ese resumen venciera pudo ser de ESE
+// resumen y no del que se eligió. La app no lo puede saber: avisa y deja pasarlo.
+function resumenAnteriorPosible(tx) {
+  const p = tx && tx.pagoTc, real = p && (p.fechaReal || tx.fecha);
+  if (!p || p.revisado) return null;
+  const t = getTarjetas().find(x => x.id === p.tarjetaId);
+  const prev = t && periodosOrdenados(t).filter(x => x.cierre && x.cierre < p.cierre).pop();
+  return prev && real > prev.cierre && real <= vencimientoDeCierre(prev.cierre, t.id) ? prev.cierre : null;
+}
+function htmlPagoAnterior(tx) {
+  const c = resumenAnteriorPosible(tx);
+  if (!c) return '';
+  return `<div class="pg-aviso">Ese día todavía no había vencido el resumen del ${c.split('-').reverse().slice(0, 2).join('/')}. ¿Era de ese?
+    <span><button type="button" onclick="event.stopPropagation();moverPagoTc(${tx.ts},'${c}')">Sí, pasarlo</button><button type="button" onclick="event.stopPropagation();moverPagoTc(${tx.ts},null)">No, está bien</button></span></div>`;
+}
+async function moverPagoTc(ts, cierreNuevo) {
+  const txsAll = DB.get('txs', {});
+  const mes = Object.keys(txsAll).find(m => (txsAll[m] || []).some(x => x && x.ts === ts && x.pagoTc));
+  if (!mes) return;
+  const i = txsAll[mes].findIndex(x => x && x.ts === ts && x.pagoTc), tx = txsAll[mes][i];
+  if (!cierreNuevo) { tx.pagoTc.revisado = true; DB.set('txs', txsAll); refrescarTrasPagoTc(); return; }
+  const t = getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId), real = tx.pagoTc.fechaReal || tx.fecha;
+  const fecha = fechaImputacionPagoTc(t.id, cierreNuevo, real), dma = f => f.split('-').reverse().join('/');
+  if (!(await appConfirm(`El pago de ${gtMontoTxt(tx)} de ${t.nombre} pasa del resumen ${dma(tx.pagoTc.cierre)} al ${dma(cierreNuevo)}.\n\nEn Flujo va a contar en ${mesLabel(fecha.slice(0, 7))} en vez de ${mesLabel(mes)}. El saldo de la cuenta no cambia.\n\nSi ese resumen ya lo habías cargado como pagado completo, no lo pases: quedaría dos veces.`))) return;
+  txsAll[mes].splice(i, 1);
+  Object.assign(tx, {
+    fecha, desc: `Pago ${t.nombre} (resumen ${dma(cierreNuevo)})`,
+    notas: fecha !== real ? `Pago anticipado hecho el ${dma(real)}` : '',
+    pagoTc: { ...tx.pagoTc, cierre: cierreNuevo, fechaReal: real, revisado: true },
+  });
+  (txsAll[fecha.slice(0, 7)] = txsAll[fecha.slice(0, 7)] || []).unshift(tx);
+  DB.set('txs', txsAll);
+  refrescarTrasPagoTc();
+  showToast(`✓ Listo: ahora cuenta en ${mesLabel(fecha.slice(0, 7))}`);
+}
+
 function fmtUsdPago(n) { return 'U$S ' + (n % 1 === 0 ? n.toLocaleString('es-AR') : Number(n).toFixed(2)); }
 
 function htmlPagosPeriodo(tarjetaId, cierre, totalARS, totalUSD) {
@@ -8229,7 +8310,7 @@ function htmlPagosPeriodo(tarjetaId, cierre, totalARS, totalUSD) {
     return `<div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--muted)">
       <span>· ${real} — ${monto} desde ${tx.medio || 'sin cuenta'}</span>
       <button onclick="borrarPagoAnticipado(${tx.ts})" title="Borrar este pago" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:0 4px">✕</button>
-    </div>`;
+    </div>${htmlPagoAnterior(tx)}`;
   }).join('');
   return `<div style="margin-top:6px">
     ${linea('Pagado', p.ars, p.usd, 'var(--green)')}
@@ -11936,19 +12017,11 @@ function updateOverviewSaldos() {
   const nUSD = cuentas.filter(c=>c.moneda==='USD').length;
 
   const arsEl    = document.getElementById('ov-saldo-ars');
-  const arsDetEl = document.getElementById('ov-saldo-ars-det');
   const usdEl    = document.getElementById('ov-saldo-usd');
-  const usdDetEl = document.getElementById('ov-saldo-usd-det');
 
-  if (arsEl)    arsEl.textContent    = fmtK(totalARS);
-  if (arsDetEl) arsDetEl.textContent = nARS + ' cuenta' + (nARS!==1?'s':'');
-  if (usdEl) {
-    const absUsd = Math.abs(totalUSD);
-    usdEl.textContent = absUsd >= 1000
-      ? 'U$S ' + (totalUSD/1000).toFixed(1) + 'k'
-      : 'U$S ' + (totalUSD % 1 === 0 ? totalUSD.toLocaleString('es-AR') : totalUSD.toFixed(2));
-  }
-  if (usdDetEl) usdDetEl.textContent = nUSD + ' cuenta' + (nUSD!==1?'s':'');
+  if (arsEl) arsEl.textContent = fmtSaldo(totalARS, 'ARS');
+  if (usdEl) usdEl.textContent = '+ ' + fmtUsd(totalUSD);
+  renderResumenHoy();
 }
 
 function onMedioChange() {
@@ -12194,7 +12267,7 @@ function updateOverview() {
 
   let totalIng = 0, totalGas = 0, totalInv = 0;
 
-  if (yr === '2026') {
+  if (anioConDatosApp(yr)) {
     const savedPlans = DB.get('plans', {});
     const savedTxs   = DB.get('txs',   {});
     closedMonths.forEach(mes => {
@@ -12238,17 +12311,23 @@ function updateOverview() {
     MESES[0] + '–' + MESES[nMeses-1] + ' ' + yr;
 
   // Update KPIs
-  document.getElementById('ov-ing').textContent = fmtK(totalIng);
-  document.getElementById('ov-gas').textContent = fmtK(totalGas);
+  const conSigno = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
+  pintarAnios();
+  renderResumenHoy();
+  document.getElementById('ov-ing').textContent = fmt(totalIng);
+  document.getElementById('ov-gas').textContent = fmt(totalGas);
+  const maxAnio = Math.max(totalIng, totalGas, 1);
+  document.getElementById('ov-ing-b').style.width = (totalIng / maxAnio * 100).toFixed(1) + '%';
+  document.getElementById('ov-gas-b').style.width = (totalGas / maxAnio * 100).toFixed(1) + '%';
   document.getElementById('ov-gas-sub').textContent = nMeses > 1 ? `acumulado ${nMeses} meses` : 'del mes';
   const netoEl = document.getElementById('ov-neto');
-  netoEl.textContent = fmtK(neto);
-  netoEl.className = 'kv ' + (neto >= 0 ? 'pos' : 'neg');
+  netoEl.textContent = conSigno(neto);
+  netoEl.style.color = neto >= 0 ? 'var(--bonif)' : 'var(--red)';
   document.getElementById('ov-mes-label').textContent = label;
 
   // Summary bar
   const yrSummary = document.getElementById('yr-summary');
-  if (yrSummary) yrSummary.textContent = `${nMeses} ${nMeses===1?'mes':'meses'} acumulado${nMeses===1?'':'s'}`;
+  if (yrSummary) yrSummary.textContent = nMeses === 1 ? 'Solo enero' : `Acumulado de ${MESES[0]} a ${MESES[nMeses - 1]}`;
 
   // ── Tasa de ahorro ──
   const tasaEl    = document.getElementById('ov-tasa-ahorro');
@@ -12258,12 +12337,12 @@ function updateOverview() {
       const ahorroNeto = totalIng - totalGas; // sin inv: el ahorro real antes de invertir
       const tasa = (ahorroNeto / totalIng) * 100;
       tasaEl.textContent  = (tasa >= 0 ? '+' : '') + tasa.toFixed(1) + '%';
-      tasaEl.className    = 'kv ' + (tasa >= 20 ? 'pos' : tasa >= 0 ? 'warn' : 'neg');
-      if (tasaSubEl) tasaSubEl.textContent = tasa >= 30 ? '🔥 Excelente' : tasa >= 20 ? '✓ Saludable' : tasa >= 10 ? '⚠ Mejorable' : '⬇ Bajo';
+      tasaEl.style.color  = tasa >= 20 ? 'var(--bonif)' : tasa >= 0 ? 'var(--orange)' : 'var(--red)';
+      if (tasaSubEl) tasaSubEl.textContent = 'Ahorro: ' + (tasa >= 30 ? 'excelente' : tasa >= 20 ? 'saludable' : tasa >= 10 ? 'se puede mejorar' : tasa >= 0 ? 'bajo' : 'gastaste más de lo que entró');
     } else {
-      tasaEl.textContent = '—%';
-      tasaEl.className   = 'kv';
-      if (tasaSubEl) tasaSubEl.textContent = 'sin ingresos cargados';
+      tasaEl.textContent = '—';
+      tasaEl.style.color = '';
+      if (tasaSubEl) tasaSubEl.textContent = 'Sin ingresos cargados';
     }
   }
 
@@ -12303,8 +12382,8 @@ function updateOverview() {
   }
 
   // Regla 4: resumen anual positivo/negativo
-  if (neto < 0 && yr === '2026') alerts.push({type:'danger', msg:`Acumulado negativo en ${yr}: ${fmt(neto)}`});
-  else if (neto > 0 && yr === '2026' && alerts.filter(a=>a.type==='danger').length===0) {
+  if (neto < 0 && yr === ANIO_ACTUAL) alerts.push({type:'danger', msg:`Acumulado negativo en ${yr}: ${fmt(neto)}`});
+  else if (neto > 0 && yr === ANIO_ACTUAL && alerts.filter(a=>a.type==='danger').length===0) {
     alerts.push({type:'ok', msg:`Acumulado ${yr}: ${fmt(neto)} neto positivo en ${nMeses} ${nMeses===1?'mes':'meses'}`});
   }
 
@@ -12411,13 +12490,13 @@ function fechaCortaConsola(iso) {
 
 function consolaFila(nombre, sub, valor, color, badgeDe) {
   return `
-  <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)">
-    ${badgeDe ? bancoBadge(badgeDe, 22) : ''}
+  <div style="display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid var(--border)">
+    ${badgeDe ? bancoBadge(badgeDe, 34) : ''}
     <div style="flex:1;min-width:0">
-      <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nombre}</div>
+      <div style="font-size:var(--fs-md);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nombre}</div>
       ${sub ? `<div style="font-size:var(--fs-xs);color:var(--muted)">${sub}</div>` : ''}
     </div>
-    <div style="flex-shrink:0;font-family:var(--fh);font-weight:700;font-size:var(--fs-sm);color:${color || 'var(--text)'};white-space:nowrap;text-align:right">${valor}</div>
+    <div class="gt-per-v" style="flex-shrink:0;font-size:calc(1.4rem*var(--fnk,1));color:${color || 'var(--text)'};white-space:nowrap;text-align:right">${valor}</div>
   </div>`;
 }
 
@@ -12425,7 +12504,7 @@ function consolaSeccion(titulo, tab, filasHtml, totalHtml) {
   return `
   <div style="margin-bottom:14px">
     <div onclick="irATab('${tab}')" style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding-bottom:4px">
-      <div style="font-family:var(--fh);font-weight:700;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">${titulo}</div>
+      <div style="font-family:var(--ft);font-weight:var(--ftw,400);font-size:var(--fs-lg)">${titulo}</div>
       <div style="font-size:var(--fs-xs);color:var(--blue);flex-shrink:0">ver detalle ›</div>
     </div>
     ${filasHtml || `<div style="font-size:var(--fs-xs);color:var(--muted2);padding:6px 0">Sin datos cargados</div>`}
@@ -12502,7 +12581,7 @@ function consolaBloqueCuentas() {
     </div>`;
     html += grupo.map(c => {
       const saldo = parseFloat(c.saldo) || 0;
-      const color = saldo > 0 ? 'var(--green)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
+      const color = saldo > 0 ? 'var(--text)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
       return consolaFila(c.nombre, c.moneda === 'USD' ? 'dólares' : '', fmtSaldo(saldo, c.moneda), color, c.nombre);
     }).join('');
   });
@@ -12512,7 +12591,7 @@ function consolaBloqueCuentas() {
     html += `<div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:8px">Otras</div>`;
     html += resto.map(c => {
       const saldo = parseFloat(c.saldo) || 0;
-      const color = saldo > 0 ? 'var(--green)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
+      const color = saldo > 0 ? 'var(--text)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
       return consolaFila(c.nombre, c.tipo || '', fmtSaldo(saldo, c.moneda), color, c.nombre);
     }).join('');
   }
@@ -12584,8 +12663,7 @@ function renderConsola() {
   const armar = fn => { try { return fn(); } catch (e) { console.warn('consola:', e); return ''; } };
   cont.innerHTML = armar(consolaBloqueTarjetas)
                  + armar(consolaBloqueCuentas)
-                 + armar(consolaBloqueInversiones)
-                 + armar(consolaAccesos);
+                 + armar(consolaBloqueInversiones);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -13357,19 +13435,19 @@ Chart.defaults.font.family = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto
 Chart.defaults.font.size = 10;
 
 let chartEvol;
-function buildEvolChart(year='2026') {
+function buildEvolChart(year = ANIO_ACTUAL) {
   const canvasEl = document.getElementById('c-evol');
   if (!canvasEl) return;
   
   let g, i, labels;
-  if (year === '2026') {
+  if (anioConDatosApp(year)) {
     const now = new Date();
-    const curMonthIdx = now.getFullYear() === 2026 ? now.getMonth() : 11;
+    const curMonthIdx = now.getFullYear() === +year ? now.getMonth() : 11;
     const savedPlans = DB.get('plans', {});
     const savedTxs   = DB.get('txs',   {});
     const months = [];
     for (let idx = 0; idx <= curMonthIdx; idx++) {
-      const mes = '2026-' + String(idx+1).padStart(2,'0');
+      const mes = year + '-' + String(idx+1).padStart(2,'0');
       const hasPlan = !!savedPlans[mes];
       const hasTxs  = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
       if (!hasPlan && !hasTxs) continue; // skip meses sin datos
@@ -13822,21 +13900,12 @@ async function renderFugas() {
 // ══════════════════════════════════════════════════════
 // CHART MES A MES — reemplaza buildAnualChart
 // ══════════════════════════════════════════════════════
-let _mesAMesYear = '2026';
+let _mesAMesYear = ANIO_ACTUAL;
 let chartMesAMes = null;
 
-function setMesAMesYear(yr, btn) {
+function setMesAMesYear(yr) {
   _mesAMesYear = yr;
-  document.querySelectorAll('.yr-btn-mm').forEach(b => {
-    b.style.borderColor = 'var(--border)';
-    b.style.background  = 'var(--s2)';
-    b.style.color       = 'var(--muted)';
-    b.classList.remove('yr-mm-active');
-  });
-  btn.style.borderColor = 'var(--green)';
-  btn.style.background  = 'rgba(34,211,160,.1)';
-  btn.style.color       = 'var(--green)';
-  btn.classList.add('yr-mm-active');
+  pintarAnios();
   buildMesAMesChart(yr);
 }
 
@@ -13848,14 +13917,14 @@ function buildMesAMesChart(year) {
   // ── Construir datos del año ──
   let rows = [];
 
-  if (year === '2026') {
+  if (anioConDatosApp(year)) {
     const savedPlans  = DB.get('plans', {});
     const savedTxs    = DB.get('txs',   {});
     const now         = new Date();
-    const curMonthIdx = now.getFullYear() === 2026 ? now.getMonth() : 11;
+    const curMonthIdx = now.getFullYear() === +year ? now.getMonth() : 11;
 
     for (let idx = 0; idx <= curMonthIdx; idx++) {
-      const mes     = '2026-' + String(idx+1).padStart(2,'0');
+      const mes     = year + '-' + String(idx+1).padStart(2,'0');
       const hasPlan = !!savedPlans[mes];
       const hasTxs  = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
       if (!hasPlan && !hasTxs) continue;
@@ -13900,65 +13969,23 @@ function buildMesAMesChart(year) {
   const totNeto = rows.reduce((s, r) => s + r.neto, 0);
   const totInv  = rows.reduce((s, r) => s + r.inv,  0);
 
-  // ── Mini barra proporcional ──
-  const maxVal = Math.max(...rows.map(r => Math.max(r.ing, r.gas)));
-  const bar = (val, color) => {
-    const pct = maxVal > 0 ? Math.round(val / maxVal * 100) : 0;
-    return `<div style="height:4px;border-radius:2px;background:${color};width:${pct}%;min-width:${val>0?'2px':'0'};margin-top:3px"></div>`;
-  };
-
-  // ── Render tabla ──
+  const maxVal = Math.max(1, ...rows.map(r => Math.max(r.ing, r.gas)));
+  const sg = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
+  const barra = (v, c) => `<div class="gt-cat-b" style="height:7px;margin:3px 0"><i style="width:${(Math.max(v, 0) / maxVal * 100).toFixed(1)}%;background:linear-gradient(90deg,${c})"></i></div>`;
+  const pctA = (n, i) => i > 0 ? Math.round(n / i * 100) + '%' : '—';
+  // Lo último arriba: es lo que se viene a mirar
   el.innerHTML = `
-  <table class="tbl" style="font-size:var(--fs-sm)">
-    <thead>
-      <tr>
-        <th style="width:38px"></th>
-        <th style="text-align:right">Ingresos</th>
-        <th style="text-align:right">Gastos</th>
-        <th style="text-align:right">Neto</th>
-        <th style="text-align:right;color:var(--muted)">Ahorro%</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rows.map((r, i) => {
-        const tasaPct = r.ing > 0 ? (r.neto / r.ing * 100) : 0;
-        const tasaColor = tasaPct >= 20 ? P.green : tasaPct >= 0 ? P.yellow : P.red;
-        const netoColor = r.neto >= 0 ? P.green : P.red;
-        // Variación respecto al mes anterior
-        const prev = rows[i-1];
-        const varGas = prev ? ((r.gas - prev.gas) / prev.gas * 100) : null;
-        const varChip = varGas !== null
-          ? `<span style="font-size:.58rem;color:${varGas>5?P.red:varGas<-5?P.green:P.yellow}">${varGas>=0?'▲':'▼'}${Math.abs(varGas).toFixed(0)}%</span>`
-          : '';
-        return `<tr>
-          <td style="font-weight:600;color:var(--muted2);padding-right:4px">${r.label}</td>
-          <td style="text-align:right">
-            <span style="color:var(--green)">${fmtK(r.ing)}</span>
-            ${bar(r.ing, P.green)}
-          </td>
-          <td style="text-align:right">
-            <div style="display:flex;align-items:center;justify-content:flex-end;gap:4px">
-              <span style="color:var(--red)">${fmtK(r.gas)}</span>${varChip}
-            </div>
-            ${bar(r.gas, P.red)}
-          </td>
-          <td style="text-align:right;font-weight:600;color:${netoColor}">${fmtK(r.neto)}</td>
-          <td style="text-align:right;font-weight:700;color:${tasaColor}">${tasaPct.toFixed(0)}%</td>
-        </tr>`;
-      }).join('')}
-    </tbody>
-    <tfoot>
-      <tr style="border-top:2px solid var(--border2);background:var(--s2)">
-        <td style="font-family:var(--fh);font-weight:700;font-size:var(--fs-sm);color:var(--text)">Total</td>
-        <td style="text-align:right;font-weight:700;color:var(--green)">${fmtK(totIng)}</td>
-        <td style="text-align:right;font-weight:700;color:var(--red)">${fmtK(totGas)}</td>
-        <td style="text-align:right;font-weight:700;color:${totNeto>=0?P.green:P.red}">${fmtK(totNeto)}</td>
-        <td style="text-align:right;font-weight:700;color:${totIng>0&&(totNeto/totIng)>=.2?P.green:P.yellow}">
-          ${totIng > 0 ? (totNeto/totIng*100).toFixed(0)+'%' : '—'}
-        </td>
-      </tr>
-    </tfoot>
-  </table>`;
+    <div class="ov-ley"><span><i style="background:#2dd4bf"></i>Ingresos</span><span><i style="background:#fb7185"></i>Gastos</span></div>
+    ${rows.map((r, i) => {
+      const prev = rows[i - 1], v = prev && prev.gas > 0 ? (r.gas - prev.gas) / prev.gas * 100 : null;
+      return `<div class="fl-cat">
+        <div class="fl-cat-t"><span class="gt-per-n">${r.label}</span><span class="gt-per-v" style="color:${r.neto < 0 ? 'var(--red)' : 'var(--bonif)'}">${sg(r.neto)}</span></div>
+        ${barra(r.ing, '#0f766e,#2dd4bf')}${barra(r.gas, '#be123c,#fb7185')}
+        <div class="fl-cat-t gt-per-s"><span>${fmt(r.ing)} − ${fmt(r.gas)}${v !== null && Math.abs(v) >= 1 ? ` · gastos ${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(0)}%` : ''}</span><span>ahorro ${pctA(r.neto, r.ing)}</span></div>
+      </div>`;
+    }).reverse().join('')}
+    <div class="fl-cat-t" style="padding-top:12px"><span class="gt-per-n">Total ${year}</span><span class="gt-per-v" style="color:${totNeto < 0 ? 'var(--red)' : 'var(--bonif)'}">${sg(totNeto)}</span></div>
+    <div class="fl-cat-t gt-per-s"><span>${fmt(totIng)} − ${fmt(totGas)}</span><span>ahorro ${pctA(totNeto, totIng)}</span></div>`;
 
   // ── Fetch INDEC en background — solo actualiza el badge ──
   const badge = document.getElementById('inflacion-badge');
@@ -16565,8 +16592,8 @@ function updatePatrimonio() {
 
   // Charts — mesKeys declarado ANTES del primer uso
   const now2 = new Date();
-  const curIdx = now2.getFullYear() === 2026 ? now2.getMonth() : 11;
-  const mesKeys = Array.from({length: curIdx+1}, (_,i) => '2026-'+String(i+1).padStart(2,'0'));
+  const curIdx = now2.getMonth();
+  const mesKeys = Array.from({length: curIdx+1}, (_,i) => now2.getFullYear() + '-' + String(i+1).padStart(2,'0'));
 
   // Ahorro mensual real por mes (para el gráfico de barras de ahorro, no para patrimonio)
   const ahorros = mesKeys.map(mes => {
@@ -17413,7 +17440,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Charts al final
   requestAnimationFrame(() => setTimeout(() => {
-    buildMesAMesChart('2026');
+    buildMesAMesChart(_mesAMesYear);
     }, 100));
 
   // Single deferred check in case Firebase was still loading at init
