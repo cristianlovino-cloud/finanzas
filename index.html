@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.5
+  CL-Finanzas v1.7.6
+  Conciliación: lee también el resumen en PDF (Visa BSF): impuestos, de quién es cada compra, resumen
+  exacto por fecha de cierre y control contra los totales impresos. Muestra los pagos que no cuenta.
+  --- v1.7.5 ---
   Conciliación: cuenta TODOS los créditos del archivo (anulaciones y bonificaciones de compras del
   resumen anterior), salvo los pagos. Débitos automáticos: se cruzan aunque se cobren otro día.
   --- v1.7.4 ---
@@ -128,7 +131,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.5</title>
+<title>CL · Finanzas v1.7.6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2350,10 +2353,10 @@ button[style*="background: var(--green)"]{
     </div>
     <div id="concil-body" style="display:none;margin-top:12px">
       <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:10px;line-height:1.5">
-        Subí el "Detalle de Cuenta Crédito" que bajás del home banking. La app lo cruza con lo cargado y te muestra qué coincide, qué falta y qué difiere, con un botón para resolver cada cosa.
+        Subí el resumen en PDF o el "Detalle de Cuenta Crédito" en Excel que bajás del home banking. Para un resumen cerrado conviene el PDF: trae también los impuestos. La app lo cruza con lo cargado y te muestra qué coincide, qué falta y qué difiere, con un botón para resolver cada cosa.
       </p>
       <div class="field" style="margin-bottom:8px"><label>Tarjeta</label><select id="concil-tarjeta" class="fi"></select></div>
-      <input type="file" id="concil-file" accept=".xlsx,.xls" onchange="concilLeerArchivo(this)" style="display:none">
+      <input type="file" id="concil-file" accept=".xlsx,.xls,.pdf,application/pdf" onchange="concilLeerArchivo(this)" style="display:none">
       <button onclick="document.getElementById('concil-file').click()" class="btn btn-g btn-full">📂 Elegir archivo del banco</button>
       <div id="concil-resultado" style="margin-top:12px"></div>
     </div>
@@ -2799,7 +2802,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.5</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.6</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10182,8 +10185,125 @@ function concilParecido(descBanco, textoApp) {
   return ta.some(x => tb.some(y => x === y || x.startsWith(y) || y.startsWith(x)));
 }
 
+// Solo para débitos automáticos: "Binaria" contra "BINASEGU". El banco corta y pega los nombres,
+// así que alcanza con las mismas 4 primeras letras de una palabra que identifique.
+function concilMismaRaiz(x, y) {
+  const raices = t => concilNormalizar(t).split(' ').filter(p => p.length >= 5 && !CONCIL_GENERICAS.has(p)).map(p => p.slice(0, 4));
+  const rx = raices(x);
+  return raices(y).some(r => rx.includes(r));
+}
+
 function concilNormalizar(s) {
   return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// ── Resumen en PDF ──
+// La librería pesa, así que se baja recién la primera vez que se elige un PDF. El archivo se
+// lee en el teléfono: no se sube a ningún lado ni se guarda.
+let _pdfLib = null;
+function cargarPdfLib() {
+  if (_pdfLib) return _pdfLib;
+  const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.530/legacy/build/';
+  _pdfLib = import(base + 'pdf.min.mjs').then(lib => {
+    lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+    return lib;
+  }).catch(e => {
+    _pdfLib = null; // para poder reintentar
+    console.error('lector PDF:', e);
+    throw new Error('no se pudo bajar el lector de PDF. Revisá la conexión y probá de nuevo');
+  });
+  return _pdfLib;
+}
+
+// Reconstruye los renglones: junta los textos que están a la misma altura y los ordena por x.
+// De cada texto se conserva dónde termina, que es lo que distingue la columna $ de la de U$S.
+async function concilLineasPdf(buf) {
+  const lib = await cargarPdfLib();
+  const doc = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+  const lineas = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent();
+    const items = tc.items.filter(i => i.str && i.str.trim())
+      .map(i => ({ t: i.str, x: i.transform[4], y: i.transform[5], fin: i.transform[4] + (i.width || 0) }))
+      .sort((a, b) => b.y - a.y || a.x - b.x);
+    let act = null;
+    items.forEach(i => {
+      if (!act || Math.abs(act.y - i.y) > 2.5) { act = { y: i.y, items: [] }; lineas.push(act); }
+      act.items.push(i);
+    });
+  }
+  return lineas.map(l => {
+    const it = l.items.sort((a, b) => a.x - b.x);
+    return { texto: it.map(i => i.t.trim()).join(' ').replace(/\s+/g, ' ').trim(), items: it };
+  });
+}
+
+function concilParsearPdf(lineas) {
+  const MES = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 };
+  const iso = (a, m, d) => `20${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const plata = t => { const neg = /-$/.test(t); const n = parseFloat(t.replace(/-$/, '').replace(/\./g, '').replace(',', '.')); return neg ? -n : n; };
+  const RE_M = /\d[\d.]*,\d{2}-?/g;
+  const meta = { pdf: true, impreso: 0, impresoUsd: 0, leido: 0, leidoUsd: 0, control: true };
+  const corta = txt => { const m = /(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{2})\b/.exec(txt); return m && MES[m[2].toLowerCase()] ? iso(m[3], MES[m[2].toLowerCase()], m[1]) : null; };
+  lineas.forEach(l => {
+    const c = /\bCIERRE (\d{1,2} [A-Za-z]{3}[a-z]* \d{2})\b/.exec(l.texto);
+    if (c && !meta.cierre) meta.cierre = corta(c[1]);
+  });
+
+  // Límite entre la columna $ y la U$S: sale del renglón SALDO ANTERIOR, que trae las dos
+  let corte = Infinity;
+  const sa = lineas.find(l => /^SALDO ANTERIOR/.test(l.texto));
+  if (sa) {
+    const nums = sa.items.filter(i => /^\s*[\d.]+,\d{2}-?\s*$/.test(i.t));
+    const v = sa.texto.match(RE_M) || [];
+    if (v.length) meta.saldoAnterior = plata(v[0]);
+    if (nums.length >= 2) corte = (nums[0].fin + nums[nums.length - 1].fin) / 2;
+  }
+
+  const movs = [];
+  let anio = null, mes = null, tarjetaDesde = 0;
+  for (const l of lineas) {
+    const tot = /Total Consumos de (.+?) (\d[\d.]*,\d{2}-?) \*? ?(\d[\d.]*,\d{2}-?)?/.exec(l.texto);
+    if (tot) {
+      // El total cierra el bloque de una tarjeta: dice de quién es todo lo leído hasta acá
+      const bloque = movs.slice(tarjetaDesde).filter(m => !m.pago);
+      const quien = /\bEMMA\b/i.test(tot[1]) ? 'Emma' : /\bLARA\b/i.test(tot[1]) ? 'Lara' : 'Cris';
+      bloque.forEach(m => { m.quien = quien; });
+      if (Math.abs(bloque.reduce((s, m) => s + m.ars, 0) - plata(tot[2])) > 0.05) meta.control = false;
+      tarjetaDesde = movs.length;
+      continue;
+    }
+    const f = /^(?:(\d{2}) ([A-Za-z]{3})[a-z]*\.? )?(\d{2}) (.+)$/.exec(l.texto);
+    if (!f) continue;
+    if (f[1]) {
+      if (!MES[f[2].toLowerCase()]) continue;
+      anio = f[1]; mes = MES[f[2].toLowerCase()];
+    }
+    if (!mes || +f[3] < 1 || +f[3] > 31) continue;
+    const r = /^(.*?) ?(\d[\d.]*,\d{2}-?)$/.exec(f[4]);
+    if (!r) continue;
+    const enUsd = l.items[l.items.length - 1].fin > corte;
+    let desc = r[1].replace(/^\d{6} (?:[*A-Z] )?/, '').trim();
+    const cargo = !/^\d{6} /.test(r[1]) && !/^BONIF/i.test(desc) && !/\bPAGO\b/i.test(desc);
+    if (enUsd) desc = desc.replace(/(?:USD )?\d[\d.]*,\d{2}$/, '').trim();
+    if (cargo) desc = desc.replace(/\s*\(.*$/, '').trim();
+    desc = desc.replace(/ -\d$/, '').replace(/ C\.(\d{2}\/\d{2})$/, ' $1');
+    if (!desc) continue;
+    const v = plata(r[2]);
+    movs.push({
+      fecha: iso(anio, mes, f[3]), desc, ars: enUsd ? 0 : v, usd: enUsd ? v : 0,
+      cuota: concilNumeroCuota(desc), pago: /\bPAGO\b/i.test(desc), cargo,
+    });
+  }
+  // Control final: saldo anterior + pagos + consumos + cargos tiene que dar el saldo impreso
+  const saldo = lineas.map(l => /^\d{2} [A-Za-z]{3} \d{2} (\d[\d.]*,\d{2}-?) (\d[\d.]*,\d{2}-?) (\d[\d.]*,\d{2})/.exec(l.texto)).find(Boolean)
+    || (() => { const m = /VENCIMIENTO SALDO.*?(\d{2} [A-Za-z]{3} \d{2}) (\d[\d.]*,\d{2}-?)/.exec(lineas.map(l => l.texto).join(' ')); return m && [0, m[2]]; })();
+  if (saldo) {
+    meta.saldo = plata(saldo[1]);
+    if (Math.abs((meta.saldoAnterior || 0) + movs.reduce((s, m) => s + m.ars, 0) - meta.saldo) > 0.05) meta.control = false;
+  } else meta.control = false;
+  // Centavos de sellos en dólares: no se cargan
+  return { movs: movs.filter(m => !(m.cargo && !m.ars && Math.abs(m.usd) < 0.05)), meta };
 }
 
 async function concilLeerArchivo(input) {
@@ -10193,6 +10313,12 @@ async function concilLeerArchivo(input) {
   const cont = document.getElementById('concil-resultado');
   cont.innerHTML = '<div style="color:var(--muted);font-size:var(--fs-sm)">Leyendo archivo…</div>';
   try {
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+      const { movs, meta } = concilParsearPdf(await concilLineasPdf(await file.arrayBuffer()));
+      if (!movs.length) { cont.innerHTML = '<div style="color:var(--red);font-size:var(--fs-sm)">No pude leer los consumos de ese PDF. Por ahora leo el resumen de Visa del BSF; si es de otra tarjeta, pasámelo y lo sumo.</div>'; return; }
+      concilCruzar(movs, meta);
+      return;
+    }
     if (typeof XLSX === 'undefined') { cont.innerHTML = '<div style="color:var(--red);font-size:var(--fs-sm)">No se pudo cargar el lector de Excel. Revisá tu conexión y recargá.</div>'; return; }
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
@@ -10217,6 +10343,13 @@ function concilPeriodoDelArchivo(tarjeta, movs, meta) {
   if (!pers.length) return null;
   const fechas = movs.map(m => m.fecha).filter(Boolean);
   if (!fechas.length) return null;
+
+  // El PDF dice su fecha de cierre: no hay nada que adivinar (±3 días por si se cargó corrida)
+  if (meta && meta.pdf && meta.cierre) {
+    const dif = p => Math.abs(new Date(p.cierre) - new Date(meta.cierre)) / 86400000;
+    const p = pers.slice().sort((a, b) => dif(a) - dif(b))[0];
+    if (dif(p) <= 3) return { periodo: p, contenidos: fechas.length, total: fechas.length, cobertura: 1, exacto: true };
+  }
 
   // Se puntúa cada período por cuántos movimientos del archivo caen dentro de su ventana.
   // Es más confiable que el "próximo cierre" que declara el PDF, que a veces viene corrido
@@ -10314,6 +10447,7 @@ function concilCruzarBonif(movs, app, actual, tarjetaId) {
   const gastos = getGastosTarjetas().filter(g => g.tarjetaId === tarjetaId && (parseFloat(g.monto) || 0) > 0);
   const faltan = delPeriodo.filter(b => !b.usado);
   faltan.forEach(b => {
+    if (b.quien && !b.anul) return; // el PDF ya dice de quién es
     let orig = b.comercio ? gastos
       .filter(g => dias(g.fechaCompra || g.fecha, b.fecha) <= 45 && (g.servicio || g.nota) && concilParecido(b.comercio, g.servicio || g.nota))
       .sort((x, y) => dias(x.fechaCompra || x.fecha, b.fecha) - dias(y.fechaCompra || y.fecha, b.fecha))[0] : null;
@@ -10325,7 +10459,7 @@ function concilCruzarBonif(movs, app, actual, tarjetaId) {
       b.tipo = orig ? String(orig.tipo || '').replace(/\s*\(cuota[^)]*\)/i, '').trim() : null;
     }
     const q = orig && (orig.gastoDe || orig.cargadoPor);
-    b.quien = ['Cris', 'Lara', 'Emma'].includes(q) ? q : null;
+    b.quien = b.quien || (['Cris', 'Lara', 'Emma'].includes(q) ? q : null);
   });
 
   return {
@@ -10500,11 +10634,14 @@ function concilCruzar(movs, meta, cierreManual) {
   const coinciden = [], desfasadas = [], montoDistinto = [];
 
   const montoBanco = (b, esUsd) => esUsd ? b.usdK : b.k;
+  // Un impuesto de $4 no es una compra de $4: solo se cruza con lo cargado como impuesto
+  const hayCargos = banco.some(b => b.cargo);
+  const esCargoApp = g => hayCargos && /impuesto|sellos|percep|\brg\b|iva|cargo|interes/i.test(`${g.tipo || ''} ${g.nota || ''}`);
 
   // Pase 1 — consumos sueltos: mismo importe y fecha cercana
   app.forEach(a => {
     if (a.usado || a.cuota || a.m < 0) return;
-    const c = banco.filter(b => !b.usado && !b.cuota && Math.abs(montoBanco(b, a.esUsd) - a.m) <= 0.6 && dias(b.fecha, a.g.fecha) <= 5);
+    const c = banco.filter(b => !b.usado && !b.cuota && !!b.cargo === esCargoApp(a.g) && Math.abs(montoBanco(b, a.esUsd) - a.m) <= 0.6 && dias(b.fecha, a.g.fecha) <= 5);
     if (!c.length) return;
     c.sort((x, y) => Math.abs(montoBanco(x, a.esUsd) - a.m) - Math.abs(montoBanco(y, a.esUsd) - a.m));
     a.usado = c[0].usado = true; coinciden.push({ a, b: c[0] });
@@ -10517,7 +10654,7 @@ function concilCruzar(movs, meta, cierreManual) {
     if (a.usado || a.cuota) return;
     // Tolerancia de 1 unidad: la app guarda los pesos en miles redondeados, así que el
     // redondeo por sí solo ya puede separar al importe real hasta medio punto.
-    const c = banco.filter(b => !b.usado && !b.cuota && Math.abs(montoBanco(b, a.esUsd) - a.m) <= 1.0);
+    const c = banco.filter(b => !b.usado && !b.cuota && !!b.cargo === esCargoApp(a.g) && Math.abs(montoBanco(b, a.esUsd) - a.m) <= 1.0);
     if (!c.length) return;
     c.sort((x, y) => Math.abs(montoBanco(x, a.esUsd) - a.m) - Math.abs(montoBanco(y, a.esUsd) - a.m));
     a.usado = c[0].usado = true; coinciden.push({ a, b: c[0] });
@@ -10565,7 +10702,7 @@ function concilCruzar(movs, meta, cierreManual) {
     if (!nombre) return;
     const c = banco.filter(b => {
       if (b.usado || montoBanco(b, a.esUsd) <= 0) return false;
-      if (!concilParecido(b.desc, nombre)) return false;               // sin el mismo comercio, no es el mismo consumo
+      if (!concilParecido(b.desc, nombre) && !(a.g.recurrenteId && concilMismaRaiz(b.desc, nombre))) return false; // sin el mismo comercio, no es el mismo consumo
       if (!!a.cuota !== !!b.cuota) return false;                    // una cuota nunca es un gasto suelto
       if (a.cuota && b.cuota.total !== a.cuota.total) return false; // ni una cuota de otra compra
       // Un débito automático se carga el día configurado y el banco lo cobra cuando quiere: dentro
@@ -10707,7 +10844,9 @@ function concilCruzar(movs, meta, cierreManual) {
     - enSuResumen.reduce((s, y) => s + y.b.k, 0); // lo que ya está en otro resumen no es diferencia de este
   const totalAppArs   = app.reduce((s, a) => s + (a.esUsd ? 0 : a.m), 0);
 
-  _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, bonif, meta, totalBancoArs, totalAppArs };
+  const pagosArchivo = movs.filter(m => m.ars < 0 && /\bpagos?\b/i.test(m.desc)).reduce((s, m) => s - m.ars / 1000, 0);
+  if (meta) meta.nMovs = movs.filter(m => !m.pago).length;
+  _concilDatos = { pagosArchivo, tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, bonif, meta, totalBancoArs, totalAppArs };
   concilRenderResultado();
 }
 
@@ -10736,6 +10875,10 @@ function concilRenderResultado() {
   // cargado, la diferencia no es un error de carga: es que se bajó otro archivo.
   if (d.actual.cierre < hoyC && d.totalAppArs > 0 && d.totalBancoArs < d.totalAppArs * 0.5) {
     avisoPeriodo += caja('251,191,36', 'var(--text)', `<b>Este archivo no trae el resumen completo.</b> Suma ${fmt(d.totalBancoArs)} y en la app hay ${fmt(d.totalAppArs)}. Para conciliar el que cerró el ${dma(d.actual.cierre)}, bajá del banco el detalle de ese resumen; no muevas ni borres nada con este.`);
+  } else if (d.meta && d.meta.pdf && pi && pi.exacto) {
+    avisoPeriodo += d.meta.control
+      ? `<div style="font-size:var(--fs-xs);color:var(--bonif);margin-bottom:10px">✓ PDF leído completo: ${d.meta.nMovs} movimientos, y coincide con los totales impresos.</div>`
+      : caja('251,191,36', 'var(--text)', 'Leí el PDF, pero lo que sumo no coincide con los totales impresos: puede faltar algún renglón. Revisá antes de cargar o borrar.');
   } else if (pi && pi.posterior) {
     avisoPeriodo += caja('56,189,248', 'var(--text)', 'El archivo trae compras posteriores al último cierre y solo una parte del resumen cerrado, así que lo cruzo con el resumen <b>en curso</b>. Para conciliar el cerrado, bajá del banco el detalle de ese resumen.');
   } else if (!pi || pi.cobertura < 0.5) {
@@ -10766,6 +10909,10 @@ function concilRenderResultado() {
         <div style="font-family:var(--fh);font-weight:700;color:${Math.abs(pct) < 0.5 ? 'var(--green)' : 'var(--red)'}">${fmt(gap)} <span style="font-size:var(--fs-xs)">(${pct.toFixed(1)}%)</span></div>
       </div>
     </div>
+
+    ${d.pagosArchivo ? `<div style="font-size:var(--fs-xs);color:var(--muted);line-height:1.5;margin-top:8px">BANCO es lo consumido, sin descontar pagos. ${d.meta && d.meta.pdf
+      ? `Saldo a pagar del resumen: <b>${fmt(d.meta.saldo / 1000)}</b>.`
+      : `Pagos en el archivo que no cuento: <b>${fmt(d.pagosArchivo)}</b>.`}</div>` : ''}
 
     ${d.coinciden.length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:10px">✓ ${d.coinciden.length} movimientos coinciden</div>` : ''}
     ${(d.enSuResumen || []).length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:4px">✓ ${d.enSuResumen.length} del archivo son del resumen anterior y ya están cargados ahí (${d.enSuResumen.map(y => y.a.g.servicio || y.a.g.nota || y.a.g.tipo).slice(0, 4).join(', ')}${d.enSuResumen.length > 4 ? '…' : ''})</div>` : ''}
@@ -10803,14 +10950,14 @@ function concilRenderResultado() {
         <div style="flex:1;min-width:0">
           <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.desc}</div>
           <div style="font-size:var(--fs-xs);color:var(--muted)">${b.fecha.split('-').reverse().slice(0, 2).join('/')}${
-            !b.cuota && (b.fecha < d.actual.inicio || b.fecha > d.actual.cierre) ? ' · <span style="color:var(--orange)">por fecha va a otro resumen</span>' : ''}${
+            !(d.meta && d.meta.pdf) && !b.cuota && (b.fecha < d.actual.inicio || b.fecha > d.actual.cierre) ? ' · <span style="color:var(--orange)">por fecha va a otro resumen</span>' : ''}${
             b.cuota ? ` · <span style="color:var(--blue)">cuota ${b.cuota.n}/${b.cuota.total}${
               b.cuota.total > b.cuota.n ? ` — se crean también las ${b.cuota.total - b.cuota.n} que faltan` : ' — última'}</span>` : ''
           }</div>
         </div>
         <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${b.usdK ? 'U$S ' + b.usdK.toFixed(2) : fmt(b.k)}</div>
         <select id="concil-quien-${d.faltan.indexOf(b)}" class="fi" style="width:98px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
-          ${['Cris','Lara','Emma'].map(q => `<option value="${q}" ${q === _concilQuienDefault ? 'selected' : ''}>${q}</option>`).join('')}
+          ${['Cris','Lara','Emma'].map(q => `<option value="${q}" ${q === (b.quien || _concilQuienDefault) ? 'selected' : ''}>${q}</option>`).join('')}
         </select>
         <button onclick="concilCargarFaltante(${d.faltan.indexOf(b)})" style="background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);color:var(--blue);border-radius:5px;padding:4px 9px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Cargar</button>
       </div>`)}
@@ -10864,7 +11011,7 @@ async function concilCargarFaltante(i) {
   const esUsd = b.usdK > 0 && b.ars === 0;
   // Se lee ANTES de tocar el DOM: al re-renderizar, el selector de esta fila deja de existir
   const quien = (document.getElementById('concil-quien-' + i) || {}).value || _concilQuienDefault;
-  const monto = esUsd ? b.usdK : Math.round(b.k);
+  const monto = esUsd ? b.usdK : b.cargo ? Math.round(b.k * 100) / 100 : Math.round(b.k);
   const gastos = getGastosTarjetas();
 
   if (b.cuota) {
@@ -10932,7 +11079,7 @@ async function concilCargarFaltante(i) {
   // es, casi siempre, el mismo consumo cargado dos veces.
   const gemelo = gastos.find(g =>
     g.tarjetaId === d.tarjeta.id && !g.compraId &&
-    Math.abs((parseFloat(g.monto) || 0) - monto) <= 1 &&
+    Math.abs((parseFloat(g.monto) || 0) - monto) <= 1 && !b.cargo &&
     Math.abs((new Date(g.fecha) - new Date(b.fecha)) / 86400000) <= 10 &&
     (concilParecido(b.desc, g.nota || '') || concilParecido(b.desc, g.tipo || ''))
   );
@@ -10946,9 +11093,11 @@ async function concilCargarFaltante(i) {
   gastos.push({
     id: 'gt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
     tarjetaId: d.tarjeta.id,
-    fecha: b.fecha,
+    // Lo que trae el PDF es de ese resumen aunque la compra sea de antes: se ubica ahí con su fecha real
+    ...(d.meta && d.meta.pdf && (b.fecha < d.actual.inicio || b.fecha > d.actual.cierre)
+      ? { fecha: b.fecha < d.actual.inicio ? d.actual.inicio : d.actual.cierre, fechaCompra: b.fecha } : { fecha: b.fecha }),
     // Comercio conocido → su categoría; desconocido o dudoso → el texto del banco (normalizador)
-    tipo: (() => { const r = categoriaPorComercio(b.desc); return (r && !r.dudosa) ? r.categoria : b.desc; })(),
+    tipo: b.cargo ? agregarCategoriaConsumoSiNoExiste('Impuestos y cargos') : (() => { const r = categoriaPorComercio(b.desc); return (r && !r.dudosa) ? r.categoria : b.desc; })(),
     nota: b.desc,                          // el texto del banco, tal cual, como comercio
     monto, moneda: esUsd ? 'USD' : 'ARS',
     cargadoPor: quien,
