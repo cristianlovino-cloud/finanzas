@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.1
+  CL-Finanzas v1.7.3
+  Bonificaciones: siempre se escriben en positivo (también al editar) y la conciliación las lee del
+  archivo del banco ("BONIF. CONSUMO <comercio>"), con carga de todas juntas. Los pagos se siguen ignorando.
+  --- v1.7.2 ---
+  Tarjetas: carga de bonificaciones (monto negativo, resta), signo − visible y en verde, ± en el editor,
+  selector de tarjetas con color de banco, tres tipografías nuevas (Moderna por defecto).
   Conciliación: ubica cada gasto en el MISMO resumen que muestra la pantalla de Tarjetas (antes usaba
   la fecha cruda de las cuotas viejas y daba falsos "ya cargado en otro período").
   Conciliación: un débito automático de OTRO mes ya no se ofrece como "ya cargado" (Sancor de
@@ -75,17 +80,34 @@
     // "Asado" (v1.6.1): todo el texto en la sans del sistema; títulos y montos grandes en
     // Bebas Neue se definen por CSS (--ft / --fn), así el diseño queda parejo en toda la app.
     FONT_PRESETS.asado = { fh:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", fm:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", fp:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" };
+    // v1.7.2: estos presets cambian TAMBIÉN títulos (--ft) y montos (--fn), con su peso y escala.
+    // Los anteriores no definen `vars` y conservan Bebas como hasta ahora.
+    const DM = "'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
+    const varsTexto = (fam, tw, nw) => ({ '--ft':fam, '--fn':fam, '--ftw':tw, '--fnw':nw, '--ftk':'.84', '--fnk':'.8', '--ftls':'-.005em', '--fnls':'-.02em', '--ftt':'none', '--ctals':'.01em' });
+    FONT_PRESETS.moderna = { fh:DM, fm:DM, fp:DM, vars:varsTexto("'Outfit',"+DM, '600', '600') };
+    FONT_PRESETS.tech    = { fh:DM, fm:DM, fp:DM, vars:varsTexto("'Space Grotesk',"+DM, '700', '700') };
+    FONT_PRESETS.limpia  = { fh:DM, fm:DM, fp:DM, vars:varsTexto(DM, '700', '700') };
+    const VARS_PRESET = ['--ft','--fn','--ftw','--fnw','--ftk','--fnk','--ftls','--fnls','--ftt','--ctals'];
     window.FONT_PRESETS = FONT_PRESETS;
     // Migración única al diseño nuevo: se aplica el preset Asado una vez; después se respeta lo que elija en Config
     if (!localStorage.getItem('cl_diseno_v161')) {
       localStorage.setItem('cl_font_preset', 'asado');
       localStorage.setItem('cl_diseno_v161', '1');
     }
+    // v1.7.2: se estrena "Moderna" una sola vez; después manda lo que elijas en Config → Tipografía
+    if (!localStorage.getItem('cl_diseno_v172')) {
+      localStorage.setItem('cl_font_preset', 'moderna');
+      localStorage.setItem('cl_diseno_v172', '1');
+    }
     window.applyFontPreset = function(key) {
       const p = FONT_PRESETS[key] || FONT_PRESETS.original;
       document.documentElement.style.setProperty('--fh', p.fh);
       document.documentElement.style.setProperty('--fm', p.fm);
       document.documentElement.style.setProperty('--fp', p.fp);
+      VARS_PRESET.forEach(v => {
+        if (p.vars && p.vars[v]) document.documentElement.style.setProperty(v, p.vars[v]);
+        else document.documentElement.style.removeProperty(v);
+      });
       localStorage.setItem('cl_font_preset', key);
       document.querySelectorAll('.font-preset-btn').forEach(b => {
         const active = b.dataset.preset === key;
@@ -100,10 +122,10 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.1</title>
+<title>CL · Finanzas v1.7.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Firebase SDK -->
 <!-- ════════════ MODAL EDITOR IMPORTACIÓN ════════════ -->
 <div id="import-editor-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);backdrop-filter:blur(6px);z-index:600;overflow-y:auto;padding:16px 0" onclick="if(event.target===this)cerrarEditorImport()">
@@ -1200,7 +1222,7 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
 .field label{text-transform:none;letter-spacing:.02em;font-size:var(--fs-sm)}
 .tbl th{text-transform:none;letter-spacing:.02em}
 /* Montos grandes: tipografía condensada y cifras de ancho fijo */
-.kv{font-family:var(--fn);font-weight:400;font-size:2.1rem;letter-spacing:.01em;line-height:1;
+.kv{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(2.1rem*var(--fnk,1));letter-spacing:var(--fnls,.01em);line-height:1;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 .inv-val,.pvr-vals,.pvr-pct,.plan-val,.tbl td,#cuentas-list,.ai-preview-val.amount{font-variant-numeric:tabular-nums}
 /* $0: neutro, ni verde ni rojo (la clase la pone marcarCeros()) */
@@ -1208,7 +1230,7 @@ input[type="month"].fi::-webkit-calendar-picker-indicator{
 
 /* Botón grande con gradiente */
 .btn-cta{width:100%;border:none;cursor:pointer;border-radius:var(--r);padding:17px 18px;
-  background:var(--cta-grad);color:#fff;font-family:var(--fn);font-size:1.45rem;letter-spacing:.14em;
+  background:var(--cta-grad);color:#fff;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.45rem*var(--fnk,1));letter-spacing:var(--ctals,.14em);
   line-height:1;box-shadow:0 6px 20px rgba(56,189,248,.28);transition:transform .15s,box-shadow .15s;
   text-shadow:0 1px 2px rgba(0,0,0,.18)}
 .btn-cta:active{transform:scale(.98)}
@@ -1231,10 +1253,10 @@ nav{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding
 
 @media(max-width:680px){
   .kpi{padding:15px 14px 13px}
-  .kv{font-size:1.85rem}
+  .kv{font-size:calc(1.85rem*var(--fnk,1))}
   .nb{font-size:.6rem}
 }
-@media(max-width:360px){ .kv{font-size:1.6rem} }
+@media(max-width:360px){ .kv{font-size:calc(1.6rem*var(--fnk,1))} }
 
 /* ══════════════════════════════════════════════════════
    DISEÑO v1.6.1 — unificación en toda la app
@@ -1244,8 +1266,8 @@ html,body{overflow-x:hidden;max-width:100%}
 body{font-variant-numeric:tabular-nums}
 
 /* Títulos de sección, logo y montos grandes: Bebas (como la app del asado) */
-.logo{font-family:var(--ft);font-weight:400;font-size:1.65rem;letter-spacing:.04em;line-height:1}
-.ct{font-family:var(--ft);font-weight:400;font-size:1.25rem;letter-spacing:.07em;color:var(--text);line-height:1.15}
+.logo{font-family:var(--ft);font-weight:var(--ftw,400);font-size:calc(1.65rem*var(--ftk,1));letter-spacing:var(--ftls,.04em);line-height:1}
+.ct{font-family:var(--ft);font-weight:var(--ftw,400);font-size:calc(1.25rem*var(--ftk,1));letter-spacing:var(--ftls,.07em);text-transform:var(--ftt,uppercase);color:var(--text);line-height:1.15}
 .ct span{font-family:inherit}
 /* Etiquetas chicas: mayúscula espaciada en sans, igual que las que ya venían así en la app */
 .kl,.field label{text-transform:uppercase;letter-spacing:.08em;font-size:var(--fs-xs);font-weight:600}
@@ -1269,6 +1291,26 @@ button[style*="background: var(--green)"]{
 /* Toast: que no se salga de la pantalla (empujaba la página hacia el costado) */
 .toast{white-space:normal;max-width:calc(100vw - 32px);text-align:center;border-radius:14px}
 .toast-wrap{width:max-content;max-width:calc(100vw - 32px)}
+
+/* ── v1.7.2: selector de tarjetas con el color de cada banco ── */
+/* Verde fijo para bonificaciones: --green cambia con el indicador de salud financiera */
+:root{--bonif:#34d399} [data-theme="light"]{--bonif:#047857}
+.own-modo ~ * .csel-wrap{padding:0 !important}
+.own-tj-btn > div{box-shadow:0 0 0 1.5px rgba(255,255,255,.6)}
+#own-tj-tarjeta-btns{display:flex;flex-wrap:wrap;gap:8px}
+.own-tj-btn{flex:1 1 30%;min-width:92px;min-height:74px;padding:9px 10px;border:none;border-radius:13px;cursor:pointer;
+  position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;
+  color:#fff;font-family:var(--fm);font-weight:700;font-size:var(--fs-sm);line-height:1.15;
+  background:linear-gradient(135deg,var(--tj1),var(--tj2));box-shadow:0 3px 10px rgba(15,23,42,.22);
+  transition:opacity .15s,transform .15s,box-shadow .15s}
+#own-tj-tarjeta-btns.con-sel .own-tj-btn{opacity:.5}
+#own-tj-tarjeta-btns.con-sel .own-tj-btn.sel{opacity:1;box-shadow:0 0 0 2px var(--s1),0 0 0 5px var(--bonif)}
+.own-tj-btn.sel::after{content:'✓';position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:50%;
+  background:#fff;color:#047857;font-size:13px;line-height:20px;text-align:center}
+.own-modo{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:12px;background:var(--s3);border-radius:13px}
+.own-modo button{border:none;background:none;border-radius:10px;padding:10px 6px;cursor:pointer;color:var(--muted);font-family:var(--fm);font-size:var(--fs-sm);font-weight:700}
+.own-modo button.on{background:var(--s1);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.own-modo button.on.bonif{color:var(--bonif)}
 </style>
 </head>
 <body>
@@ -2313,23 +2355,28 @@ button[style*="background: var(--green)"]{
 
   <div class="card" style="margin-bottom:14px">
     <div class="ct">✏ Cargar mi propio consumo</div>
+    <div class="own-modo">
+      <button type="button" id="own-modo-compra" class="on" onclick="ownSetModo(false)">Compra</button>
+      <button type="button" id="own-modo-bonif" class="bonif" onclick="ownSetModo(true)">Bonificación</button>
+    </div>
+    <div id="own-bonif-hint" style="display:none;font-size:var(--fs-xs);color:var(--bonif);margin:-4px 0 12px;line-height:1.45">Resta del resumen donde cae la fecha. El monto va normal, sin el menos.</div>
+    <div style="margin-bottom:12px">
+      <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:6px">TARJETA</div>
+      <div id="own-tj-tarjeta-btns"></div>
+    </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-      <div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">TARJETA</div>
-        <div id="own-tj-tarjeta-btns" style="display:flex;flex-wrap:wrap;gap:6px"></div>
-      </div>
-      <div>
+      <div style="min-width:0">
         <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">FECHA</div>
         <input type="date" id="own-tj-fecha" class="fi" style="font-size:var(--fs-md);padding:8px 6px">
       </div>
-    </div>
-    <div style="margin-bottom:8px">
-      <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">¿QUIÉN GASTÓ?</div>
-      <select id="own-tj-quien" class="fi" style="font-size:var(--fs-md);padding:8px 6px;width:100%">
-        <option value="Cris">Cris (yo)</option>
-        <option value="Lara">Lara</option>
-        <option value="Emma">Emma</option>
-      </select>
+      <div style="min-width:0">
+        <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">¿QUIÉN GASTÓ?</div>
+        <select id="own-tj-quien" class="fi" style="font-size:var(--fs-md);padding:8px 6px;width:100%">
+          <option value="Cris">Cris (yo)</option>
+          <option value="Lara">Lara</option>
+          <option value="Emma">Emma</option>
+        </select>
+      </div>
     </div>
     <div style="margin-bottom:10px">
       <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">COMERCIO <span style="text-transform:none;color:var(--muted2)">(opcional — así lo reconocés después)</span></div>
@@ -2354,14 +2401,14 @@ button[style*="background: var(--green)"]{
         </div>
       </div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+    <div class="own-fila-cuotas" style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
       <input type="checkbox" id="own-tj-cuotas-check" onchange="ownToggleCuotas()" style="width:16px;height:16px">
       <label for="own-tj-cuotas-check" style="font-size:var(--fs-sm);cursor:pointer">¿En cuotas? <span style="font-size:var(--fs-xs);color:var(--muted)">(compra nueva, arranca desde la cuota 1)</span></label>
       <div id="own-tj-cuotas-wrap" style="display:none;margin-left:auto">
         <input type="number" id="own-tj-cuotas-cant" min="2" max="24" placeholder="6" class="fi" style="width:60px;font-size:var(--fs-sm);padding:6px 8px;text-align:center">
       </div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+    <div class="own-fila-cuotas" style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
       <input type="checkbox" id="own-tj-cuota-en-curso" onchange="ownToggleCuotaEnCurso()" style="width:16px;height:16px">
       <label for="own-tj-cuota-en-curso" style="font-size:var(--fs-sm);cursor:pointer">Cuota en curso <span style="font-size:var(--fs-xs);color:var(--muted)">(ya está en el resumen, no es compra nueva)</span></label>
     </div>
@@ -2382,7 +2429,7 @@ button[style*="background: var(--green)"]{
         <label for="own-tj-cec-atras" style="font-size:var(--fs-xs);cursor:pointer">También cargar hacia atrás las cuotas ya pagadas (usa los períodos reales de la tarjeta si los tenés, o estima ~30 días por mes si no)</label>
       </div>
     </div>
-    <button onclick="ownCargarGastoTarjeta()" class="btn btn-g" style="width:100%">＋ Registrar mi gasto</button>
+    <button id="own-tj-submit" onclick="ownCargarGastoTarjeta()" class="btn btn-g" style="width:100%">＋ Registrar mi gasto</button>
   </div>
 
   <div style="display:flex;gap:8px;align-items:center;margin:12px 0 4px">
@@ -2612,6 +2659,18 @@ button[style*="background: var(--green)"]{
         Elegí el estilo de letra de toda la app. Se guarda en este dispositivo.
       </p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="font-preset-btn" data-preset="moderna" onclick="applyFontPreset('moderna')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
+          <div style="font-family:'Outfit',sans-serif;font-weight:700;font-size:var(--fs-lg)">Moderna $1.276</div>
+          <div style="font-family:'DM Sans',sans-serif;font-size:var(--fs-xs);margin-top:2px">Nueva · Outfit + DM Sans</div>
+        </button>
+        <button class="font-preset-btn" data-preset="tech" onclick="applyFontPreset('tech')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
+          <div style="font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:var(--fs-lg)">Tech $1.276</div>
+          <div style="font-family:'DM Sans',sans-serif;font-size:var(--fs-xs);margin-top:2px">Nueva · Space Grotesk</div>
+        </button>
+        <button class="font-preset-btn" data-preset="limpia" onclick="applyFontPreset('limpia')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
+          <div style="font-family:'DM Sans',sans-serif;font-weight:700;font-size:var(--fs-lg)">Limpia $1.276</div>
+          <div style="font-family:'DM Sans',sans-serif;font-size:var(--fs-xs);margin-top:2px">Nueva · todo DM Sans</div>
+        </button>
         <button class="font-preset-btn" data-preset="asado" onclick="applyFontPreset('asado')" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--s2);color:var(--muted);cursor:pointer;text-align:left;flex:1;min-width:140px">
           <div style="font-family:'Bebas Neue',sans-serif;font-size:1.15rem;letter-spacing:.06em">Asado</div>
           <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:var(--fs-xs);margin-top:2px">Diseño nuevo $1.276</div>
@@ -2734,7 +2793,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.1</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.3</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -6720,7 +6779,8 @@ function guardarEdicionMontoGasto(id) {
   if (monedaEl) g.moneda = monedaEl.value;
   if (valorEl) {
     const v = parseFloat(valorEl.value);
-    if (v > 0) g.monto = v;
+    const esBonif = document.getElementById('edit-signo-' + id)?.dataset.bonif === '1';
+    if (v) g.monto = esBonif ? -Math.abs(v) : Math.abs(v);
   }
   // Período: lo más importante — mover tarjetaId y fecha de cierre
   const periodoVal = periodoEl?.value || '';
@@ -6745,23 +6805,57 @@ function renderOwnTarjetaSelector() {
     cont.innerHTML = '<div style="font-size:var(--fs-sm);color:var(--muted)">— configurá una tarjeta primero —</div>';
     return;
   }
-  cont.innerHTML = tarjetas.map(t => `
-    <button type="button" onclick="ownSeleccionarTarjeta('${t.id}', this)" class="own-tj-btn"
-      style="display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:var(--fs-sm);cursor:pointer">
-      ${bancoBadge(t.nombre, 20)}<span>${t.nombre}</span>
-    </button>`).join('');
+  cont.classList.remove('con-sel');
+  cont.innerHTML = tarjetas.map(t => {
+    const c = coloresTarjeta(t.nombre);
+    return `
+    <button type="button" onclick="ownSeleccionarTarjeta('${t.id}', this)" class="own-tj-btn" aria-pressed="false" style="--tj1:${c[0]};--tj2:${c[1]}">
+      ${bancoBadge(t.nombre, 24)}<span>${t.nombre}</span>
+    </button>`;
+  }).join('');
+}
+
+// Fondo de cada tarjeta: sale del color del banco. Las "Black" van en negro, y entre dos del
+// mismo banco la Visa queda más clara, para no confundir BBVA MASTER con BBVA VISA.
+function coloresTarjeta(nombre) {
+  if (/black/i.test(nombre)) return ['#3a3f4b', '#0b0d12'];
+  const c = bancoDe(nombre).color;
+  const mezcla = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+  return /visa/i.test(nombre) ? [c, mezcla(c, .72)] : [mezcla(c, .72), mezcla(c, .42)];
 }
 
 function ownSeleccionarTarjeta(id, btn) {
   ownTarjetaSeleccionada = id;
+  document.getElementById('own-tj-tarjeta-btns').classList.add('con-sel');
   document.querySelectorAll('.own-tj-btn').forEach(b => {
-    b.style.borderColor = 'var(--border)';
-    b.style.background = 'var(--s2)';
-    b.style.color = 'var(--muted)';
+    b.classList.toggle('sel', b === btn);
+    b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
   });
-  btn.style.borderColor = 'var(--green)';
-  btn.style.background = 'rgba(34,211,160,.12)';
-  btn.style.color = 'var(--green)';
+}
+
+// ── Compra / Bonificación ──
+// Una bonificación se guarda con monto NEGATIVO: así resta sola en el resumen, en el total por
+// persona, en el Presupuesto al conciliar y en Evolución por categoría.
+let ownModoBonif = false;
+function ownSetModo(bonif) {
+  ownModoBonif = bonif;
+  document.getElementById('own-modo-compra').classList.toggle('on', !bonif);
+  document.getElementById('own-modo-bonif').classList.toggle('on', bonif);
+  document.getElementById('own-bonif-hint').style.display = bonif ? 'block' : 'none';
+  document.querySelectorAll('.own-fila-cuotas').forEach(f => { f.style.display = bonif ? 'none' : 'flex'; });
+  const sel = document.getElementById('own-tj-tipo');
+  if (bonif) {
+    document.getElementById('own-tj-cuotas-check').checked = false;
+    document.getElementById('own-tj-cuota-en-curso').checked = false;
+    ownToggleCuotas(); ownToggleCuotaEnCurso();
+    if (!sel.value) {
+      const cat = agregarCategoriaConsumoSiNoExiste('Bonificaciones');
+      renderOwnCategoriaSelector();
+      sel.value = cat;
+    }
+  } else if (/^bonificaciones$/i.test(sel.value)) sel.value = '';
+  document.getElementById('own-tj-monto-label').textContent = bonif ? 'MONTO BONIFICADO' : 'MONTO';
+  document.getElementById('own-tj-submit').textContent = bonif ? '− Registrar bonificación' : '＋ Registrar mi gasto';
 }
 
 function renderOwnCategoriaSelector() {
@@ -6925,12 +7019,18 @@ async function ownCargarGastoTarjeta() {
     const sinPeriodo = cierres.filter(c => !c).length;
     showToast(`✓ ${tipo} en ${cantCuotas} cuotas de ~${fmt(montos[1] || montos[0])}${sinPeriodo ? ` · ${sinPeriodo} esperando período` : ''}`);
   } else {
-    lista.push({
+    const nuevo = {
       id: 'gt_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
-      tarjetaId, fecha, tipo, monto, moneda, nota: comercio || undefined,
+      tarjetaId, fecha, tipo, monto: ownModoBonif ? -monto : monto, moneda, nota: comercio || undefined,
       cargadoPor: 'Cris', gastoDe: quien, ts: Date.now(),
-    });
-    showToast('✓ Gasto registrado: ' + tipo + ' — ' + fmt(monto));
+    };
+    lista.push(nuevo);
+    if (ownModoBonif) {
+      const cierreB = tarjeta ? periodoDeGasto(tarjeta, fecha) : null;
+      showToast(`✓ Bonificación ${gtMontoTxt(nuevo)} · ` + (cierreB
+        ? 'resta en el resumen que cierra el ' + cierreB.split('-').reverse().slice(0, 2).join('/')
+        : 'sin resumen configurado para esa fecha'));
+    } else showToast('✓ Gasto registrado: ' + tipo + ' — ' + fmt(monto));
   }
 
   const elCom = document.getElementById('own-tj-comercio'); if (elCom) elCom.value = '';
@@ -6956,6 +7056,7 @@ async function ownCargarGastoTarjeta() {
   renderOwnTarjetaSelector(); // limpia la selección de tarjeta, para que la próxima carga obligue a elegir de nuevo
   ownToggleCuotas();
   ownToggleCuotaEnCurso();
+  ownSetModo(false);
   renderGastosTarjetas();
 }
 
@@ -7572,7 +7673,7 @@ function renderGastosTarjetas() {
         <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
           <div style="flex:1;min-width:0">
             <div style="font-weight:600;font-size:var(--fs-sm)">${gtTitulo(g)}${gtSecundario(g) ? ` <span style="font-weight:400;font-size:var(--fs-xs);color:var(--muted)">${gtSecundario(g)}</span>` : ''}</div>
-            <div style="font-size:var(--fs-xs);color:var(--muted)">${new Date(g.fecha+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'})} · ${g.cargadoPor} · ${g.moneda==='USD' ? 'U$S '+g.monto : fmt(g.monto)}</div>
+            <div style="font-size:var(--fs-xs);color:var(--muted)">${new Date(g.fecha+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'})} · ${g.cargadoPor} · ${gtMontoTxt(g)}</div>
           </div>
           <select onchange="reasignarTarjetaGasto('${g.id}', this.value)" class="fi" style="width:130px;font-size:var(--fs-sm);padding:6px 6px">
             <option value="">— reasignar —</option>
@@ -7639,7 +7740,7 @@ function renderGastosTarjetas() {
       ${sinPeriodo.map(g => {
         const tj = tarjetas.find(t => t.id === g.tarjetaId);
         const esUSD = g.moneda === 'USD';
-        const montoDisplay = esUSD ? `U$S ${Number(g.monto).toFixed(2)}` : fmt(g.monto);
+        const montoDisplay = gtMontoTxt(g);
         const tarjetasDisponiblesEdit = tarjetas;
         return `
         <div style="padding:8px 0;border-bottom:1px solid var(--border)">
@@ -7648,7 +7749,7 @@ function renderGastosTarjetas() {
               <div style="font-weight:600;font-size:var(--fs-sm)">${gtTitulo(g)}${gtSecundario(g) ? ` <span style="font-weight:400;font-size:var(--fs-xs);color:var(--muted)">${gtSecundario(g)}</span>` : ''}</div>
               <div style="font-size:var(--fs-xs);color:var(--muted)">${tj?.nombre||'?'} · ${g.fecha}</div>
             </div>
-            <div style="font-weight:700;color:var(--red);font-size:var(--fs-md);cursor:pointer" onclick="toggleEditarMontoGasto('${g.id}')">${montoDisplay} ✎</div>
+            <div style="font-weight:700;color:${gtMontoColor(g,'var(--red)')};font-size:var(--fs-md);cursor:pointer" onclick="toggleEditarMontoGasto('${g.id}')">${montoDisplay} ✎</div>
             <button onclick="eliminarGastoTarjeta('${g.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-md);padding:2px 5px">✕</button>
           </div>
           <div id="edit-monto-${g.id}" style="display:${gtEditAbiertos.has(g.id)?'block':'none'};margin-top:8px;padding:8px;background:var(--s1);border-radius:6px">
@@ -7667,8 +7768,8 @@ function renderGastosTarjetas() {
                 <option value="ARS" ${!esUSD?'selected':''}>ARS</option>
                 <option value="USD" ${esUSD?'selected':''}>USD</option>
               </select>
-              <input type="number" id="edit-valor-${g.id}" value="${g.monto}" class="fi" style="flex:1;font-size:var(--fs-sm);padding:6px 8px;text-align:right">
-              <button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:6px 10px">✓</button>
+              <input type="number" id="edit-valor-${g.id}" value="${Math.abs(g.monto)}" min="0" class="fi" style="flex:1;min-width:0;font-size:var(--fs-sm);padding:6px 8px;text-align:right">
+              <button type="button" id="edit-signo-${g.id}" data-bonif="${g.monto < 0 ? 1 : 0}" onclick="gtInvertirSigno('${g.id}')" title="Tocá para cambiar entre gasto y bonificación" class="btn btn-o" style="font-size:var(--fs-xs);padding:6px 10px;white-space:nowrap;color:${gtMontoColor(g,'var(--muted2)')}">${g.monto < 0 ? 'Bonif.' : 'Gasto'} ⇄</button><button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:6px 10px">✓</button>
             </div>
           </div>
         </div>`;
@@ -7710,7 +7811,7 @@ function renderTotalesPorPersona(gruposAbiertos) {
       <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;gap:10px">
         <span style="font-size:var(--fs-sm);font-weight:700;color:${color}">${nombre}</span>
         <div style="display:flex;gap:10px;align-items:baseline">
-          <span style="font-size:var(--fs-sm);font-weight:700">${fmt(d.ars)}</span>
+          <span style="font-size:var(--fs-sm);font-weight:700">${gtMontoTxt({monto:d.ars})}</span>
           ${d.usd > 0 ? `<span style="font-size:var(--fs-sm);font-weight:700;color:var(--yellow)">U$S ${d.usd.toLocaleString('es-AR')}</span>` : ''}
         </div>
       </div>`;
@@ -7744,9 +7845,16 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
   const totalARS = grupo.gastos.filter(g => g.moneda !== 'USD').reduce((s,g) => s + (g.monto||0), 0);
   const totalUSD = grupo.gastos.filter(g => g.moneda === 'USD').reduce((s,g) => s + (g.monto||0), 0);
   const totalLabel = totalUSD > 0
-    ? (totalARS > 0 ? `${fmt(totalARS)} · U$S ${Number(totalUSD).toFixed(2)}` : `U$S ${Number(totalUSD).toFixed(2)}`)
-    : fmt(totalARS);
+    ? (Math.round(totalARS) !== 0 ? `${gtMontoTxt({monto:totalARS})} · U$S ${Number(totalUSD).toFixed(2)}` : `U$S ${Number(totalUSD).toFixed(2)}`)
+    : gtMontoTxt({monto:totalARS});
   const fechaCierreLabel = new Date(grupo.cierre + 'T00:00:00').toLocaleDateString('es-AR', {day:'2-digit', month:'long', year:'numeric'});
+
+  // Cuánto de ese total son bonificaciones: ya están restadas, se informan para que se vea
+  const bonifARS = grupo.gastos.filter(g => g.moneda !== 'USD' && (g.monto||0) < 0).reduce((s,g) => s + g.monto, 0);
+  const bonifUSD = grupo.gastos.filter(g => g.moneda === 'USD' && (g.monto||0) < 0).reduce((s,g) => s + g.monto, 0);
+  const bonifPartes = [];
+  if (bonifARS) bonifPartes.push(gtMontoTxt({ monto: bonifARS }));
+  if (bonifUSD) bonifPartes.push(gtMontoTxt({ monto: bonifUSD, moneda: 'USD' }));
 
   // Distinguir si el período ya cerró (resumen listo, no va a sumar más) o sigue corriendo (consumo en curso)
   const hoyISO = hoyLocal();
@@ -7798,7 +7906,7 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
         return getFechaReal(a).localeCompare(getFechaReal(b));
       }).map(g => {
         const esUSD = g.moneda === 'USD';
-        const montoDisplay = esUSD ? `U$S ${Number(g.monto).toFixed(2)}` : fmt(g.monto);
+        const montoDisplay = gtMontoTxt(g);
         const quienColores = { 'Cris':'var(--blue)', 'Lara':'var(--purple)', 'Emma':'var(--green)', 'Recurrente automático':'var(--muted)' };
         const quienNombre = g.gastoDe || g.cargadoPor;
         const quienColor = quienColores[quienNombre] || 'var(--yellow)';
@@ -7817,7 +7925,7 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
             <div style="font-size:var(--fs-xs);color:var(--muted)">${new Date((g.fechaCompra || g.fecha)+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
           </div>
           <div style="text-align:right;flex-shrink:0;cursor:${estaConciliado?'default':'pointer'}" ${!estaConciliado ? `onclick="toggleEditarMontoGasto('${g.id}')"` : ''}>
-            <div style="font-weight:700;color:var(--red);font-size:var(--fs-md)">${montoDisplay}${!estaConciliado ? ' ✎' : ''}</div>
+            <div style="font-weight:700;color:${gtMontoColor(g,'var(--red)')};font-size:var(--fs-md)">${montoDisplay}${!estaConciliado ? ' ✎' : ''}</div>
           </div>
           ${!estaConciliado ? `<button onclick="eliminarGastoTarjeta('${g.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-md);padding:2px 5px;flex-shrink:0">✕</button>` : ''}
         </div>
@@ -7846,8 +7954,8 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
               <option value="ARS" ${!esUSD?'selected':''}>ARS</option>
               <option value="USD" ${esUSD?'selected':''}>USD</option>
             </select>
-            <input type="number" id="edit-valor-${g.id}" value="${g.monto}" class="fi" style="flex:1;font-size:var(--fs-sm);padding:6px 8px;text-align:right">
-            <button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:6px 10px">✓</button>
+            <input type="number" id="edit-valor-${g.id}" value="${Math.abs(g.monto)}" min="0" class="fi" style="flex:1;min-width:0;font-size:var(--fs-sm);padding:6px 8px;text-align:right">
+            <button type="button" id="edit-signo-${g.id}" data-bonif="${g.monto < 0 ? 1 : 0}" onclick="gtInvertirSigno('${g.id}')" title="Tocá para cambiar entre gasto y bonificación" class="btn btn-o" style="font-size:var(--fs-xs);padding:6px 10px;white-space:nowrap;color:${gtMontoColor(g,'var(--muted2)')}">${g.monto < 0 ? 'Bonif.' : 'Gasto'} ⇄</button><button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:6px 10px">✓</button>
           </div>
           ${bloqueMoverCompra(g)}
         </div>` : ''}
@@ -7857,6 +7965,7 @@ function renderTarjetaCard(grupo, conciliaciones, colapsadoPorDefaultArg) {
     <div style="display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border2)">
       <div style="flex:1 1 100%">
         <div style="font-size:var(--fs-sm);font-weight:700">Total período: ${totalLabel}</div>
+        ${bonifPartes.length ? `<div style="font-size:var(--fs-xs);color:var(--bonif)">Bonificaciones ya restadas: ${bonifPartes.join(' · ')}</div>` : ''}
         ${totalUSD > 0 ? `<div style="font-size:var(--fs-xs);color:var(--muted)">U$S ${Number(totalUSD).toFixed(2)} sin pesificar · ARS ${fmt(totalARS)}</div>` : ''}
         ${htmlPagosPeriodo(grupo.tarjeta.id, grupo.cierre, totalARS, totalUSD)}
       </div>
@@ -8106,7 +8215,7 @@ function renderFuturosAgrupados(gruposFuturos) {
     // Gastos individuales con editor
     const gastosHtml = d.grupos.map(grupo => grupo.gastos.map(g => {
       const esUSD = g.moneda === 'USD';
-      const montoDisplay = esUSD ? `U$S ${Number(g.monto).toFixed(2)}` : fmt(g.monto);
+      const montoDisplay = gtMontoTxt(g);
       return `
       <div style="padding:6px 0;border-bottom:1px solid var(--border)">
         <div style="display:flex;align-items:center;gap:6px">
@@ -8114,7 +8223,7 @@ function renderFuturosAgrupados(gruposFuturos) {
             <div style="font-size:var(--fs-sm);font-weight:600">${gtTitulo(g)}${gtSecundario(g) ? ` <span style="font-weight:400;font-size:var(--fs-xs);color:var(--muted)">${gtSecundario(g)}</span>` : ''}</div>
             <div style="font-size:.58rem;color:var(--muted)">${grupo.tarjeta.nombre} · ${new Date((g.fechaCompra || g.fecha)+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</div>
           </div>
-          <div style="font-size:var(--fs-sm);font-weight:700;color:var(--muted2);cursor:pointer" onclick="toggleEditarMontoGasto('${g.id}')">${montoDisplay} ✎</div>
+          <div style="font-size:var(--fs-sm);font-weight:700;color:${gtMontoColor(g,'var(--muted2)')};cursor:pointer" onclick="toggleEditarMontoGasto('${g.id}')">${montoDisplay} ✎</div>
           <button onclick="eliminarGastoTarjeta('${g.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-sm);padding:2px 4px">✕</button>
         </div>
         <div id="edit-monto-${g.id}" style="display:${gtEditAbiertos.has(g.id)?'block':'none'};margin-top:6px;padding:6px;background:var(--s2);border-radius:6px">
@@ -8129,8 +8238,8 @@ function renderFuturosAgrupados(gruposFuturos) {
             </select>
           </div>
           <div style="display:flex;gap:4px">
-            <input type="number" id="edit-valor-${g.id}" value="${g.monto}" class="fi" style="flex:1;font-size:var(--fs-xs);padding:5px;text-align:right">
-            <button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:5px 10px">✓</button>
+            <input type="number" id="edit-valor-${g.id}" value="${Math.abs(g.monto)}" min="0" class="fi" style="flex:1;min-width:0;font-size:var(--fs-xs);padding:5px;text-align:right">
+            <button type="button" id="edit-signo-${g.id}" data-bonif="${g.monto < 0 ? 1 : 0}" onclick="gtInvertirSigno('${g.id}')" title="Tocá para cambiar entre gasto y bonificación" class="btn btn-o" style="font-size:var(--fs-xs);padding:5px 10px;white-space:nowrap;color:${gtMontoColor(g,'var(--muted2)')}">${g.monto < 0 ? 'Bonif.' : 'Gasto'} ⇄</button><button onclick="guardarEdicionMontoGasto('${g.id}')" class="btn btn-g" style="font-size:var(--fs-xs);padding:5px 10px">✓</button>
           </div>
         </div>
       </div>`;
@@ -9521,7 +9630,7 @@ function buscarGastoTarjeta(texto) {
     + hits.slice(0, 25).map(g => {
       const t = tarjetas.find(x => x.id === g.tarjetaId);
       const donde = ubicacion[g.id] || 'sin ubicar';
-      const monto = g.moneda === 'USD' ? 'U$S ' + Number(g.monto).toFixed(2) : fmt(g.monto);
+      const monto = gtMontoTxt(g);
       return `
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         ${t ? bancoBadge(t.nombre, 24) : ''}
@@ -9529,7 +9638,7 @@ function buscarGastoTarjeta(texto) {
           <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${g.servicio || g.tipo}</div>
           <div style="font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${donde}</div>
         </div>
-        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0;color:var(--red)">${monto}</div>
+        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0;color:${gtMontoColor(g,'var(--red)')}">${monto}</div>
       </div>`;
     }).join('')
     + (hits.length > 25 ? `<div style="font-size:var(--fs-xs);color:var(--muted);padding-top:6px">… y ${hits.length - 25} más</div>` : '');
@@ -9552,6 +9661,26 @@ function gtComercio(g) {
   const esSerie = !!(g && (g.cuotaNum || concilNumeroCuota(g.tipo)));
   if (esSerie) s = s.replace(/\s*(?:C\.)?\d{1,2}\s*\/\s*\d{1,2}\s*$/, '').trim();
   return s;
+}
+
+// Monto con su signo. fmt() descarta el signo a propósito, así que una bonificación (−$7) se
+// leía "$7" en rojo, igual que un gasto, aunque en el total ya estuviera restando.
+function gtMontoTxt(g) {
+  const m = parseFloat(g.monto) || 0;
+  return (m < 0 ? '−' : '') + (g.moneda === 'USD' ? 'U$S ' + Math.abs(m).toFixed(2)
+    : (m && Math.abs(m) < 1) ? '$' + Math.abs(m).toFixed(2).replace('.', ',') // chicas: que no se lean $0
+    : fmt(m));
+}
+function gtMontoColor(g, normal) { return (parseFloat(g.monto) || 0) < 0 ? 'var(--bonif)' : normal; }
+// Editor: el monto se escribe siempre en positivo; este botón dice si es gasto o bonificación.
+// El signo se pone solo al guardar.
+function gtInvertirSigno(id) {
+  const b = document.getElementById('edit-signo-' + id);
+  if (!b) return;
+  const bonif = b.dataset.bonif !== '1';
+  b.dataset.bonif = bonif ? '1' : '0';
+  b.textContent = (bonif ? 'Bonif.' : 'Gasto') + ' ⇄';
+  b.style.color = bonif ? 'var(--bonif)' : 'var(--muted2)';
 }
 
 function gtTitulo(g) {
@@ -9987,11 +10116,13 @@ function concilParsearFilas(sheet) {
   const num = (v) => {
     if (v === null || v === undefined) return 0;
     let s = String(v).replace(/\$|USD|U\$S|\s/gi, '').trim();
+    const negFinal = /^[^-].*-$|^\(.*\)$/.test(s); // "217.504,22-" o "(217.504,22)"
+    if (negFinal) s = s.replace(/[-()]/g, '');
     // El archivo puede venir con coma o punto decimal según configuración regional
     if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
     else s = s.replace(/,/g, '');
     const n = parseFloat(s);
-    return isNaN(n) ? 0 : n;
+    return isNaN(n) ? 0 : (negFinal ? -n : n);
   };
 
   const movs = [];
@@ -10095,6 +10226,156 @@ function concilPeriodoDelArchivo(tarjeta, movs, meta) {
   return { periodo: mejor.p, contenidos: mejor.n, total: fechas.length, cobertura };
 }
 
+// ── Bonificaciones del banco ──
+// En el pre-resumen vienen como "BONIF. CONSUMO <comercio que la origina>". Se reconocen por el
+// texto y no por el signo, porque los otros negativos del archivo son los pagos del resumen.
+function esBonifBanco(desc) { return /^\s*bonif/i.test(desc || ''); }
+function bonifComercio(desc) {
+  return String(desc || '').replace(/^\s*bonif[a-záéíóú]*\.?\s*(de\s+)?(consumos?\b)?[\s.:\-]*/i, '').trim();
+}
+
+function concilCruzarBonif(movs, app, actual, tarjetaId) {
+  const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
+  const todas = movs.filter(m => esBonifBanco(m.desc)).map(m => ({
+    ...m, k: -Math.abs(m.ars) / 1000, usdK: -Math.abs(m.usd), esUsd: !m.ars && !!m.usd,
+    comercio: bonifComercio(m.desc), usado: false,
+  }));
+  todas.forEach(b => { b.m = b.esUsd ? b.usdK : b.k; });
+  const enPeriodo = b => b.fecha >= actual.inicio && b.fecha <= actual.cierre;
+  const nombre = g => bonifComercio(g.servicio || g.nota || '');
+  const texto = g => [g.servicio, g.nota, g.tipo].some(x => esBonifBanco(x));
+
+  // Empareja de menor a mayor diferencia, así dos bonificaciones parecidas no se cruzan.
+  const emparejar = (bs, cs, alUnir) => {
+    const pares = [];
+    bs.forEach(b => cs.forEach(c => {
+      if (b.usado || c.usado || c.esUsd !== b.esUsd) return;
+      const dif = Math.abs(Math.abs(c.m) - Math.abs(b.m));
+      if (dif > (b.esUsd ? 0.02 : 0.6)) return;
+      const mismo = b.comercio && nombre(c.g) && concilParecido(b.comercio, nombre(c.g));
+      pares.push({ b, c, p: dif + (mismo ? 0 : 0.4) + Math.min(dias(b.fecha, c.g.fechaCompra || c.g.fecha), 40) * 0.01 });
+    }));
+    pares.sort((x, y) => x.p - y.p).forEach(({ b, c }) => {
+      if (b.usado || c.usado) return;
+      b.usado = c.usado = true; alUnir(b, c);
+    });
+  };
+
+  const delPeriodo = todas.filter(enPeriodo);
+  const coinciden = [], signoMal = [];
+  emparejar(delPeriodo, app.filter(a => a.m < 0), (b, c) => coinciden.push({ a: c, b }));
+  // Cargadas como gasto por error: suman en vez de restar
+  emparejar(delPeriodo, app.filter(a => a.m > 0 && !a.cuota && texto(a.g)), (b, c) => signoMal.push({ a: c, b }));
+
+  // De otro resumen: se avisa, pero no se carga ni se cuenta acá
+  const deOtro = todas.filter(b => !enPeriodo(b));
+
+  // ¿De quién es? Del que hizo la compra que la originó
+  const gastos = getGastosTarjetas().filter(g => g.tarjetaId === tarjetaId && (parseFloat(g.monto) || 0) > 0);
+  const faltan = delPeriodo.filter(b => !b.usado);
+  faltan.forEach(b => {
+    const orig = b.comercio ? gastos
+      .filter(g => dias(g.fechaCompra || g.fecha, b.fecha) <= 45 && (g.servicio || g.nota) && concilParecido(b.comercio, g.servicio || g.nota))
+      .sort((x, y) => dias(x.fechaCompra || x.fecha, b.fecha) - dias(y.fechaCompra || y.fecha, b.fecha))[0] : null;
+    const q = orig && (orig.gastoDe || orig.cargadoPor);
+    b.quien = ['Cris', 'Lara', 'Emma'].includes(q) ? q : null;
+  });
+
+  return {
+    coinciden, signoMal, faltan, deOtro,
+    ignorados: movs.filter(m => !esBonifBanco(m.desc) && (m.ars < 0 || m.usd < 0) && !/\bpago\b/i.test(m.desc)),
+    totalBancoArs: delPeriodo.reduce((s, b) => s + (b.esUsd ? 0 : b.k), 0),
+  };
+}
+
+function htmlConcilBonif(d) {
+  const x = d.bonif;
+  if (!x) return '';
+  const monto = b => gtMontoTxt({ monto: b.m, moneda: b.esUsd ? 'USD' : 'ARS' });
+  const dia = f => f.split('-').reverse().slice(0, 2).join('/');
+  const btn = 'background:none;border:1px solid var(--bonif);color:var(--bonif);border-radius:8px;padding:6px 10px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0';
+  const fila = (b, extra) => `
+    <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.comercio || b.desc}</div>
+        <div style="font-size:var(--fs-xs);color:var(--muted)">${dia(b.fecha)} · <b style="color:var(--bonif)">${monto(b)}</b></div>
+      </div>${extra}
+    </div>`;
+  let h = '';
+  if (x.coinciden.length) h += `<div style="font-size:var(--fs-xs);color:var(--bonif);margin-top:4px">✓ ${x.coinciden.length} bonificaci${x.coinciden.length > 1 ? 'ones coinciden' : 'ón coincide'}</div>`;
+  if (x.faltan.length) {
+    const tot = usd => x.faltan.filter(b => b.esUsd === usd).reduce((s, b) => s + b.m, 0);
+    const totales = [tot(false) && gtMontoTxt({ monto: tot(false) }), tot(true) && gtMontoTxt({ monto: tot(true), moneda: 'USD' })].filter(Boolean).join(' · ');
+    h += `<div style="margin-top:14px">
+      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--bonif);margin-bottom:6px">Bonificaciones sin cargar (${x.faltan.length})</div>
+      ${x.faltan.map((b, i) => fila(b, `
+        <select id="concil-bq-${i}" class="fi" onchange="_concilDatos.bonif.faltan[${i}].quien=this.value" style="width:100px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
+          ${['Cris', 'Lara', 'Emma'].map(q => `<option value="${q}" ${q === (b.quien || _concilQuienDefault) ? 'selected' : ''}>${q}</option>`).join('')}
+        </select>
+        <button onclick="concilCargarBonif(${i})" style="${btn}">Cargar</button>`)).join('')}
+      ${x.faltan.length > 1 ? `<button onclick="concilCargarBonif()" class="btn" style="width:100%;margin-top:10px;background:var(--bonif);color:var(--s1);padding:12px">Cargar las ${x.faltan.length} · ${totales}</button>` : ''}
+    </div>`;
+  }
+  if (x.signoMal.length) h += `<div style="margin-top:14px">
+      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--red);margin-bottom:6px">Bonificaciones cargadas como gasto (${x.signoMal.length})</div>
+      ${x.signoMal.map((p, i) => fila(p.b, `<button onclick="concilCorregirBonif(${i})" style="${btn}">Que reste</button>`)).join('')}
+    </div>`;
+  if (x.deOtro.length) h += `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:8px">${x.deOtro.length} bonificaci${x.deOtro.length > 1 ? 'ones del archivo son' : 'ón del archivo es'} de otro resumen y no se cuenta${x.deOtro.length > 1 ? 'n' : ''} acá: ${x.deOtro.map(b => `${b.comercio || b.desc} ${dia(b.fecha)}`).join(', ')}</div>`;
+  if (x.ignorados.length) h += `<div style="font-size:var(--fs-xs);color:var(--yellow);margin-top:8px">Otros créditos del archivo que no tomé: ${x.ignorados.map(m => `${m.desc} ${dia(m.fecha)}`).join(', ')}</div>`;
+  return h;
+}
+
+async function concilBonifOkConciliado(d) {
+  if (!DB.get('tarjetas_conciliadas', {})[d.tarjeta.id + '|' + d.actual.cierre]) return true;
+  return appConfirm('Este resumen ya está marcado como conciliado: su total va a bajar. El Presupuesto no se recalcula solo; si querés actualizarlo, desmarcá y volvé a marcar el resumen.\n\n¿Seguir?');
+}
+
+// Sin índice carga todas las que faltan
+async function concilCargarBonif(i) {
+  const d = _concilDatos;
+  if (!d || !d.bonif) return;
+  const lote = i === undefined ? d.bonif.faltan.slice() : [d.bonif.faltan[i]].filter(Boolean);
+  if (!lote.length || !(await concilBonifOkConciliado(d))) return;
+  const tipo = agregarCategoriaConsumoSiNoExiste('Bonificaciones');
+  const gastos = getGastosTarjetas();
+  lote.forEach((b, n) => {
+    if (!d.bonif.faltan.includes(b)) return; // doble toque
+    const quien = b.quien || _concilQuienDefault;
+    const monto = Math.round(b.m * 100) / 100; // con decimales: muchas son de menos de mil pesos
+    const g = {
+      id: 'gt_' + Date.now() + '_b' + n + '_' + Math.random().toString(36).slice(2, 6),
+      tarjetaId: d.tarjeta.id, fecha: b.fecha, tipo, nota: b.desc, monto, moneda: b.esUsd ? 'USD' : 'ARS',
+      cargadoPor: 'Cris', gastoDe: quien, ts: Date.now(), notas: 'Importado del detalle del banco',
+    };
+    gastos.push(g);
+    d.bonif.faltan.splice(d.bonif.faltan.indexOf(b), 1);
+    d.bonif.coinciden.push({ a: { g, m: monto, esUsd: b.esUsd }, b });
+    d.totalAppArs += b.esUsd ? 0 : monto;
+  });
+  saveGastosTarjetas(gastos);
+  concilRenderResultado();
+  renderGastosTarjetas();
+  showToast(lote.length > 1 ? `✓ ${lote.length} bonificaciones cargadas` : `✓ Bonificación ${lote[0].comercio} cargada`);
+}
+
+async function concilCorregirBonif(i) {
+  const d = _concilDatos;
+  const p = d && d.bonif && d.bonif.signoMal[i];
+  if (!p || !(await concilBonifOkConciliado(d))) return;
+  const gastos = getGastosTarjetas();
+  const g = gastos.find(x => x.id === p.a.g.id);
+  if (!g) return;
+  const antes = parseFloat(g.monto) || 0;
+  g.monto = -Math.abs(antes);
+  saveGastosTarjetas(gastos);
+  d.totalAppArs += p.a.esUsd ? 0 : g.monto - antes;
+  d.bonif.signoMal.splice(i, 1);
+  d.bonif.coinciden.push(p);
+  concilRenderResultado();
+  renderGastosTarjetas();
+  showToast('✓ Listo, ahora resta');
+}
+
 function concilCruzar(movs, meta) {
   const tarjetaId = document.getElementById('concil-tarjeta').value;
   const tarjeta = getTarjetas().find(t => t.id === tarjetaId);
@@ -10111,7 +10392,8 @@ function concilCruzar(movs, meta) {
 
   // Los pagos (importes negativos) no son consumos: cancelan el resumen anterior y no
   // forman parte de lo que se está conciliando.
-  const banco = movs.filter(m => m.ars > 0 || m.usd > 0)
+  // Las bonificaciones SÍ forman parte del resumen: van por su propio cruce (concilCruzarBonif).
+  const banco = movs.filter(m => !esBonifBanco(m.desc) && (m.ars > 0 || m.usd > 0))
     .map((m, i) => ({ ...m, idx: i, k: m.ars / 1000, usdK: m.usd, usado: false }));
 
   // Cada gasto se ubica en el MISMO resumen en que lo muestra la pantalla de Tarjetas
@@ -10136,6 +10418,7 @@ function concilCruzar(movs, meta) {
   const app = getGastosTarjetas()
     .filter(g => g.tarjetaId === tarjetaId && cierreDeGasto(g) === actual.cierre)
     .map(g => ({ g, m: parseFloat(g.monto) || 0, esUsd: g.moneda === 'USD', cuota: concilNumeroCuota(g.tipo), usado: false }));
+  const bonif = concilCruzarBonif(movs, app, actual, tarjetaId); // marca como usadas las que encuentra
 
   const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
   const coinciden = [], desfasadas = [], montoDistinto = [];
@@ -10144,7 +10427,7 @@ function concilCruzar(movs, meta) {
 
   // Pase 1 — consumos sueltos: mismo importe y fecha cercana
   app.forEach(a => {
-    if (a.usado || a.cuota) return;
+    if (a.usado || a.cuota || a.m < 0) return;
     const c = banco.filter(b => !b.usado && !b.cuota && Math.abs(montoBanco(b, a.esUsd) - a.m) <= 0.6 && dias(b.fecha, a.g.fecha) <= 5);
     if (!c.length) return;
     c.sort((x, y) => Math.abs(montoBanco(x, a.esUsd) - a.m) - Math.abs(montoBanco(y, a.esUsd) - a.m));
@@ -10201,7 +10484,7 @@ function concilCruzar(movs, meta) {
   const nombreDe = g => (g.servicio || g.nota || '').trim()
     || String(g.tipo || '').replace(/\(\s*cuota[^)]*\)/i, '').trim();
   app.forEach(a => {
-    if (a.usado) return;
+    if (a.usado || a.m < 0) return;
     const nombre = nombreDe(a.g);
     if (!nombre) return;
     const c = banco.filter(b => {
@@ -10230,7 +10513,7 @@ function concilCruzar(movs, meta) {
   // moverlo de ahí lo rompería. Si el banco cobra algo parecido ahora, es un consumo nuevo.
   const conciliadosTarjeta = DB.get('tarjetas_conciliadas', {});
   const fuera = getGastosTarjetas()
-    .filter(g => g.tarjetaId === tarjetaId && !enApp.has(g.id))
+    .filter(g => g.tarjetaId === tarjetaId && !enApp.has(g.id) && !((parseFloat(g.monto) || 0) < 0))
     .map(g => ({ g, m: parseFloat(g.monto) || 0, esUsd: g.moneda === 'USD',
                  cuota: concilNumeroCuota(g.tipo), cierre: cierreDe(g), usado: false }))
     .filter(f => !(f.cierre && conciliadosTarjeta[tarjetaId + '|' + f.cierre]));
@@ -10341,10 +10624,10 @@ function concilCruzar(movs, meta) {
   const faltan = banco.filter(b => !b.usado);
   const sobran = app.filter(a => !a.usado);
 
-  const totalBancoArs = banco.reduce((s, b) => s + b.k, 0);
+  const totalBancoArs = banco.reduce((s, b) => s + b.k, 0) + bonif.totalBancoArs;
   const totalAppArs   = app.reduce((s, a) => s + (a.esUsd ? 0 : a.m), 0);
 
-  _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, meta, totalBancoArs, totalAppArs };
+  _concilDatos = { tarjeta, actual, periodoInfo, coinciden, desfasadas, montoDistinto, yaCargadas, enSuResumen, faltan, sobran, bonif, meta, totalBancoArs, totalAppArs };
   concilRenderResultado();
 }
 
@@ -10397,6 +10680,8 @@ function concilRenderResultado() {
 
     ${d.coinciden.length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:10px">✓ ${d.coinciden.length} movimientos coinciden</div>` : ''}
     ${(d.enSuResumen || []).length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:4px">✓ ${d.enSuResumen.length} del archivo son del resumen anterior y ya están cargados ahí (${d.enSuResumen.map(y => y.a.g.servicio || y.a.g.nota || y.a.g.tipo).slice(0, 4).join(', ')}${d.enSuResumen.length > 4 ? '…' : ''})</div>` : ''}
+
+    ${htmlConcilBonif(d)}
 
     ${d.faltan.length ? `
       <div style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 10px;background:var(--s2);border-radius:8px">
@@ -10465,10 +10750,10 @@ function concilRenderResultado() {
           <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.g.tipo}</div>
           <div style="font-size:var(--fs-xs);color:var(--muted)">${a.g.fecha} · ${a.g.cargadoPor || ''}</div>
         </div>
-        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${a.esUsd ? 'U$S ' + a.m.toFixed(2) : fmt(a.m)}</div>
+        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${gtMontoTxt(a.g)}</div>
       </div>`)}
 
-    ${d.faltan.length === 0 && d.montoDistinto.length === 0 && d.sobran.length === 0 && d.desfasadas.length === 0
+    ${d.faltan.length === 0 && d.montoDistinto.length === 0 && d.sobran.length === 0 && d.desfasadas.length === 0 && !(d.bonif && (d.bonif.faltan.length || d.bonif.signoMal.length))
       ? '<div style="margin-top:12px;color:var(--green);font-size:var(--fs-sm)">✓ Todo cuadra con el resumen del banco.</div>' : ''}
   `;
 }
@@ -13616,7 +13901,29 @@ function renderEvolCategorias() {
     </div>`;
   }).join('');
 
-  const footer = `
+  // La lista de arriba solo muestra grupos con gasto neto positivo. Las bonificaciones (neto
+  // negativo) ya restan en el Total pero no figuraban en ningún lado, así que no cerraba.
+  let creditosAnio = 0;
+  const sumaMontos = m => m.reduce((s, v) => s + v, 0);
+  grupos.forEach(g => {
+    if (grupoMap[g.grupo]) return;
+    const neto = g.miembros.reduce((s, m) => {
+      const raw = Object.keys(catMap).find(c => c.toLowerCase() === m.toLowerCase());
+      return s + (raw ? sumaMontos(catMap[raw]) : 0);
+    }, 0);
+    if (neto < 0) creditosAnio += neto;
+  });
+  Object.keys(catMap).forEach(cat => {
+    if (catsEnGrupos.has(cat.toLowerCase())) return;
+    const neto = sumaMontos(catMap[cat]);
+    if (neto < 0) creditosAnio += neto;
+  });
+  const filaCreditos = Math.round(creditosAnio) < 0 ? `
+    <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);color:var(--bonif);font-size:var(--fs-sm);font-weight:700">
+      <span>Bonificaciones (restan)</span><span>−${fmt(creditosAnio)}</span>
+    </div>` : '';
+
+  const footer = filaCreditos + `
     <div style="display:flex;justify-content:space-between;padding:12px 0 2px">
       <span style="font-size:var(--fs-sm);font-weight:700;color:var(--muted2)">Total ${yr}</span>
       <span style="font-size:var(--fs-lg);font-weight:700">${fmt(totalAnio)}</span>
@@ -13710,7 +14017,7 @@ function renderListaGastosCategoria(idCat, limite) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:var(--fs-xs)">
       <span style="color:var(--muted2)">${e.fecha} · ${e.desc} <span style="color:var(--muted)">(${e.fuente})</span></span>
       <div style="display:flex;align-items:center;gap:4px;white-space:nowrap">
-        <span style="font-weight:600">${fmt(e.monto)}</span>
+        <span style="font-weight:600;color:${gtMontoColor(e,'inherit')}">${gtMontoTxt(e)}</span>
         ${accionesHtml}
       </div>
     </div>`;
@@ -13726,11 +14033,11 @@ async function editarGastoDesdeCategoria(id, idCat, catRaw) {
   if (!g) return;
   const nuevoTipo = await appPrompt('Categoría/tipo:', g.tipo || '');
   if (nuevoTipo === null) return; // canceló
-  const nuevoMontoStr = await appPrompt('Monto (en miles):', g.monto);
+  const nuevoMontoStr = await appPrompt(g.monto < 0 ? 'Monto de la bonificación (en miles):' : 'Monto (en miles):', Math.abs(g.monto));
   if (nuevoMontoStr === null) return;
   const nuevoMonto = parseFloat(nuevoMontoStr);
   g.tipo = nuevoTipo.trim() || g.tipo;
-  if (!isNaN(nuevoMonto) && nuevoMonto > 0) g.monto = nuevoMonto;
+  if (!isNaN(nuevoMonto) && nuevoMonto !== 0) g.monto = g.monto < 0 ? -Math.abs(nuevoMonto) : Math.abs(nuevoMonto);
   saveGastosTarjetas(lista);
   if (typeof renderGastosTarjetas === 'function') renderGastosTarjetas();
   showToast('✓ Gasto actualizado');
