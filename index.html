@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.8.4
+  CL-Finanzas v1.8.5
+  Cargar: mismo diseño que el resto, moneda completa, sin el botón + tapando campos. Duplicar respeta los dólares.
+  --- v1.8.4 ---
   Tarjetas: importes más grandes y alineados a la derecha, dólares debajo de los pesos y con coma decimal.
   --- v1.8.3 ---
   Compras repetidas: solo avisa si hay cuotas pendientes que se pisan (lo conciliado no se marca) y borra
@@ -153,7 +155,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.8.4</title>
+<title>CL · Finanzas v1.8.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1381,6 +1383,26 @@ button[style*="background: var(--green)"]{
 .pg-aviso{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(251,146,60,.13);font-size:var(--fs-sm);line-height:1.4;color:var(--text)}
 .pg-aviso span{display:flex;gap:8px;margin-top:8px}
 .pg-aviso button{flex:1;border:1px solid var(--border2);background:var(--s1);color:var(--text);border-radius:10px;padding:9px 6px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.cg-tipos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.cg-tipos .tipo-btn{border:1px solid var(--border);background:var(--s1);color:var(--muted);padding:10px 2px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer;text-align:center}
+.cg-tipos .tipo-btn i{display:block;font-style:normal;font-size:1.25rem;margin-bottom:4px}
+.cg-tipos .tipo-btn.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,#0b2545,#0f5e7d)}
+.cg-tipos .tipo-btn.on[data-t="tc"]{background:linear-gradient(135deg,#9a3412,#c2410c)}
+.cg-tipos .tipo-btn.on[data-t="ingreso"]{background:linear-gradient(135deg,#115e59,#0f766e)}
+.cg-tipos .tipo-btn.on[data-t="inversion"]{background:linear-gradient(135deg,#5b21b6,#7c3aed)}
+.cg-hero label{display:block}
+.cg-monto{display:flex;align-items:center;gap:12px}
+.cg-monto #tx-monto{flex:1;min-width:0;background:none;border:none;outline:none;color:#fff;caret-color:#fcd34d;padding:0;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(2.6rem*var(--fnk,1));line-height:1.2}
+.cg-monto #tx-monto::placeholder{color:rgba(255,255,255,.45)}
+.cg-monto .csel-wrap{flex:0 0 100px;width:100px !important;margin:0}
+.cg-monto .csel-trigger{background:rgba(255,255,255,.14) !important;border-color:rgba(255,255,255,.35) !important;color:#fff !important;width:100% !important;margin:0}
+.cg-monto .csel-trigger::after{color:#fff}
+.cg-tarj{display:flex;align-items:center;gap:12px;width:100%;margin-bottom:14px;text-align:left;font-family:var(--fm);color:var(--text);cursor:pointer}
+#page-cargar .r2{gap:0 10px}
+#page-cargar .field label{text-transform:none;letter-spacing:0;font-size:var(--fs-sm)}
+.cg-rec{display:flex;align-items:center;gap:12px}
+.cg-rec:last-child{border-bottom:none}
+.cg-rec button{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid var(--border2);background:none;color:var(--muted);font-size:1rem;cursor:pointer}
 .tj-tot{text-align:right;line-height:1.2}
 .tj-tot b{display:block;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.6rem*var(--fnk,1));white-space:nowrap;font-variant-numeric:tabular-nums}
 .tj-tot b.usd{font-size:calc(1.25rem*var(--fnk,1))}
@@ -1931,39 +1953,32 @@ button[style*="background: var(--green)"]{
     <!-- ── MANUAL MODE ── -->
     <div id="cargar-manual-mode" style="display:block">
       <!-- Tipo selector -->
-      <div class="tipo-grid" style="margin-bottom:16px" id="tipo-btns">
-        <button onclick="setTipo('gasto',this)" class="tipo-btn active-tipo" style="padding:10px 4px;border-radius:8px;border:1px solid var(--green);background:rgba(34,211,160,.08);color:var(--green);font-family:var(--fm);font-size:.68rem;cursor:pointer;text-align:center">
-          <div style="font-size:1.1rem;margin-bottom:4px">💸</div>Gasto directo
-        </button>
-        <button onclick="setTipo('tc',this)" class="tipo-btn" style="padding:10px 4px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:.68rem;cursor:pointer;text-align:center">
-          <div style="font-size:1.1rem;margin-bottom:4px">💳</div>Pago TC
-        </button>
-        <button onclick="setTipo('ingreso',this)" class="tipo-btn" style="padding:10px 4px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:.68rem;cursor:pointer;text-align:center">
-          <div style="font-size:1.1rem;margin-bottom:4px">💰</div>Ingreso
-        </button>
-        <button onclick="setTipo('inversion',this)" class="tipo-btn" style="padding:10px 4px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-family:var(--fm);font-size:.68rem;cursor:pointer;text-align:center">
-          <div style="font-size:1.1rem;margin-bottom:4px">📈</div>Inversión
-        </button>
+      <div class="cg-tipos" id="tipo-btns">
+        <button type="button" onclick="setTipo('gasto',this)" class="tipo-btn on" data-t="gasto"><i>💸</i>Gasto</button>
+        <button type="button" onclick="setTipo('tc',this)" class="tipo-btn" data-t="tc"><i>💳</i>Pago TC</button>
+        <button type="button" onclick="setTipo('ingreso',this)" class="tipo-btn" data-t="ingreso"><i>💰</i>Ingreso</button>
+        <button type="button" onclick="setTipo('inversion',this)" class="tipo-btn" data-t="inversion"><i>📈</i>Inversión</button>
       </div>
 
-      <button onclick="irACargarConsumoTarjeta()" style="width:100%;padding:14px;border-radius:10px;border:1px solid var(--orange);background:rgba(251,146,60,.1);color:var(--orange);font-family:var(--fm);font-weight:600;font-size:var(--fs-sm);cursor:pointer;text-align:center;margin-bottom:14px;display:flex;align-items:center;justify-content:center;gap:8px">
-        🧾 Cargar consumo de un comercio con tarjeta →
+      <div class="gt-hero cg-hero">
+        <label class="gt-hero-t" for="tx-monto" id="cg-monto-l">¿Cuánto gastaste?</label>
+        <div class="cg-monto">
+          <input type="text" inputmode="decimal" id="tx-monto" placeholder="0" autocomplete="off" oninput="fmtMontoInput(this)">
+          <select id="tx-moneda" class="fi">
+            <option value="ARS">ARS</option>
+            <option value="USD">USD</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="button" class="card cg-tarj" onclick="irACargarConsumoTarjeta()">
+        <span class="gt-av" style="width:40px;height:40px;font-size:1.1rem;background:linear-gradient(135deg,#c2410c,#fb923c)">🧾</span>
+        <span class="gt-per-m"><span class="gt-per-n">¿Pagaste con tarjeta?</span><span class="gt-per-s">Cargá ese consumo en Tarjetas</span></span>
+        <span style="color:var(--muted);font-size:1.3rem">›</span>
       </button>
 
       <div class="card" style="margin-bottom:14px">
-        <div class="r2">
-          <div class="field"><label>Fecha</label><input type="date" id="tx-fecha" class="fi"></div>
-          <div class="field">
-            <label>Monto</label>
-            <div style="display:flex;gap:6px;align-items:center">
-              <select id="tx-moneda" class="fi" style="width:76px;flex-shrink:0;padding:9px 6px">
-                <option value="ARS">ARS $</option>
-                <option value="USD">USD U$S</option>
-              </select>
-              <input type="text" inputmode="numeric" id="tx-monto" class="fi" placeholder="0" autocomplete="off" oninput="fmtMontoInput(this)" style="text-align:right;font-family:var(--fh);font-size:1rem;font-weight:700;letter-spacing:.01em">
-            </div>
-          </div>
-        </div>
+        <div class="field"><label>Fecha</label><input type="date" id="tx-fecha" class="fi"></div>
         <div class="field"><label>Descripción</label><input type="text" id="tx-desc" class="fi" placeholder="ej: supermercado, nafta..." onkeydown="if(event.key==='Enter')submitTx()"></div>
         <div class="r2">
           <div class="field">
@@ -1974,7 +1989,7 @@ button[style*="background: var(--green)"]{
           </div>
           <div class="field">
             <label>Medio de pago</label>
-            <select id="tx-medio" class="fi" onfocus="updateMediosDePago()" onclick="updateMediosDePago()">
+            <select id="tx-medio" class="fi" onchange="onMedioChange()" onfocus="updateMediosDePago()" onclick="updateMediosDePago()">
               <option value="">— elegir —</option>
             </select>
           </div>
@@ -2833,7 +2848,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.4</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.8.5</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3991,7 +4006,7 @@ function go(id, btn) {
   // FAB contextual
   const fab = document.getElementById('fab-btn');
   if (fab) {
-    const fabTabs = { overview: false, flujo: true, cargar: true, tarjetas: true }; // en Resumen manda el CTA grande
+    const fabTabs = { overview: false, flujo: true, cargar: false, tarjetas: true }; // en Resumen manda el CTA grande
     if (fabTabs[id]) {
       fab.style.display = 'flex';
       fab.title = id === 'tarjetas' ? 'Cargar gasto con tarjeta' : 'Cargar gasto';
@@ -4483,21 +4498,14 @@ let curTipo = 'gasto';
 
 function setTipo(tipo, btn) {
   curTipo = tipo;
-  document.querySelectorAll('.tipo-btn').forEach(b => {
-    b.style.borderColor = 'var(--border)';
-    b.style.background = 'var(--s2)';
-    b.style.color = 'var(--muted)';
-  });
-  const colors = {gasto:'var(--green)',tc:'var(--orange)',ingreso:'var(--blue)',inversion:'var(--purple)'};
-  btn.style.borderColor = colors[tipo];
-  btn.style.background = colors[tipo].replace('var(--','rgba(').replace(')',',.08)').replace('--green','34,211,160').replace('--orange','251,146,60').replace('--blue','56,189,248').replace('--purple','167,139,250');
-  btn.style.color = colors[tipo];
+  document.querySelectorAll('.tipo-btn').forEach(b => b.classList.toggle('on', b === btn));
+  document.getElementById('cg-monto-l').textContent = { gasto: '¿Cuánto gastaste?', tc: '¿Cuánto pagaste?', ingreso: '¿Cuánto entró?', inversion: '¿Cuánto invertiste?' }[tipo];
 
   // Update submit button
   const submitBtn = document.getElementById('tx-submit');
   const labels = {gasto:'＋ Registrar gasto',tc:'＋ Registrar pago TC',ingreso:'＋ Registrar ingreso',inversion:'＋ Registrar inversión'};
   submitBtn.textContent = labels[tipo];
-  submitBtn.style.background = {gasto:'var(--cta-grad)',tc:'var(--orange)',ingreso:'var(--blue)',inversion:'var(--purple)'}[tipo];
+  submitBtn.style.background = {gasto:'var(--cta-grad)',tc:'linear-gradient(90deg,#c2410c,#f97316)',ingreso:'linear-gradient(90deg,#0f766e,#14b8a6)',inversion:'linear-gradient(90deg,#6d28d9,#a855f7)'}[tipo];
   // Refresh category dropdown for new tipo
   populateCatDropdown();
 }
@@ -4608,7 +4616,10 @@ function submitTx() {
     if (flujoSel.value === txMes2) renderFlujo();
   }
 
-  showToast(`✓ ${curTipo === 'ingreso' ? 'Ingreso' : 'Gasto'} registrado — datos actualizados`);
+  // Si la moneda no es la de la cuenta, el saldo no se mueve: decirlo
+  const ctUsada = medio && getCuentas().find(c => c.nombre === medio);
+  if (ctUsada && ctUsada.moneda !== moneda) { showToast(`Registrado, pero ${medio} es una cuenta en ${ctUsada.moneda === 'USD' ? 'dólares' : 'pesos'}: no le toqué el saldo`, P.yellow); return; }
+  showToast(`✓ ${{ ingreso: 'Ingreso registrado', inversion: 'Inversión registrada', tc: 'Pago registrado' }[curTipo] || 'Gasto registrado'} — datos actualizados`);
 }
 
 function renderRecentTxs() {
@@ -4616,21 +4627,15 @@ function renderRecentTxs() {
   const allTxs = DB.get('txs', {});
   const recent = Object.values(allTxs).flat().sort((a,b) => b.ts - a.ts).slice(0, 8);
   if (!recent.length) { el.innerHTML = '<div style="color:var(--muted);font-size:var(--fs-sm);text-align:center;padding:20px 0">Sin registros aún</div>'; return; }
+  const grad = { ingreso: '#0f766e,#14b8a6', inversion: '#6d28d9,#a855f7', tc: '#c2410c,#fb923c' };
   el.innerHTML = recent.map((tx, idx) => {
-    const isIng = tx.tipo === 'ingreso';
-    const isInv = tx.tipo === 'inversion';
-    const color = isIng ? P.green : isInv ? P.purple : P.red;
-    const icon  = isIng ? '💰' : isInv ? '📈' : tx.tipo === 'tc' ? '💳' : '💸';
-    return `<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)">
-      <div style="width:28px;height:28px;border-radius:7px;background:${color}15;display:flex;align-items:center;justify-content:center;font-size:var(--fs-md);flex-shrink:0">${icon}</div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${tx.desc}</div>
-        <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:1px">${tx.fecha}${tx.cat ? ' · '+tx.cat : ''}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-        <div style="font-family:var(--fh);font-size:var(--fs-lg);font-weight:700;color:${color}">${isIng?'+':'-'}${fmt(tx.monto)}</div>
-        <button onclick="duplicateTx(${idx})" title="Duplicar" style="background:rgba(148,163,184,.1);border:1px solid var(--border);border-radius:5px;color:var(--muted2);cursor:pointer;padding:3px 7px;font-size:var(--fs-xs);line-height:1">⎘</button>
-      </div>
+    const isIng = tx.tipo === 'ingreso', cat = normalizeCat(tx.cat) || '';
+    const ini = isIng ? '↓' : String(cat || tx.desc || '?').replace(/^TC /, '').charAt(0).toUpperCase();
+    return `<div class="fl-tx cg-rec">
+      <span class="gt-av" style="width:38px;height:38px;font-size:1rem;background:linear-gradient(135deg,${grad[tx.tipo] || '#475569,#94a3b8'})">${ini}</span>
+      <span class="gt-per-m"><span class="gt-per-n">${tx.desc}</span><span class="gt-per-s">${String(tx.fecha).split('-').reverse().slice(0, 2).join('/')}${cat ? ' · ' + cat : ''}</span></span>
+      <span class="gt-per-v" style="${isIng ? 'color:var(--bonif)' : ''}">${isIng ? '+' : ''}${gtMontoTxt(tx)}</span>
+      <button type="button" onclick="duplicateTx(${idx})" title="Repetir" aria-label="Repetir este movimiento">⎘</button>
     </div>`;
   }).join('');
 }
@@ -4642,7 +4647,8 @@ function duplicateTx(recentIdx) {
   if (!tx) return;
   // Pre-fill cargar form with this tx data
   const montoEl = document.getElementById('tx-monto');
-  if (montoEl) { montoEl.value = Math.round(tx.monto).toLocaleString('es-AR'); }
+  if (montoEl) { montoEl.value = Number(tx.monto).toLocaleString('es-AR', { maximumFractionDigits: 2 }); }
+  document.getElementById('tx-moneda').value = tx.moneda === 'USD' ? 'USD' : 'ARS';
   document.getElementById('tx-desc').value  = tx.desc;
   if (document.getElementById('tx-notas')) document.getElementById('tx-notas').value = tx.notas || '';
   // Set tipo
