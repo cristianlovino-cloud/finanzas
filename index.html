@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.6
+  CL-Finanzas v1.7.7
+  Recurrentes: al usar el monto del banco en la conciliación, el precio nuevo queda para los próximos
+  meses. Config muestra el historial de precios de cada uno. Los meses anteriores no se tocan.
+  --- v1.7.6 ---
   Conciliación: lee también el resumen en PDF (Visa BSF): impuestos, de quién es cada compra, resumen
   exacto por fecha de cierre y control contra los totales impresos. Muestra los pagos que no cuenta.
   --- v1.7.5 ---
@@ -131,7 +134,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.6</title>
+<title>CL · Finanzas v1.7.7</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2714,7 +2717,7 @@ button[style*="background: var(--green)"]{
       </div>
       <div id="rec-cfg-body" style="display:none;margin-top:12px">
         <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
-          Para gastos fijos que se debitan solos (seguros, suscripciones). La app los carga automáticamente cada mes con el monto que configurés acá — no lee tu banco, así que si el monto cambia, actualizalo vos.
+          Para gastos fijos que se debitan solos (seguros, suscripciones). La app los carga automáticamente cada mes con el monto que configurés acá — cada mes ya cargado conserva su precio. Si aumenta, al conciliar tocá "Usar" y queda el nuevo para los próximos, o cambialo acá.
         </p>
         <div id="cfg-recurrentes-list" style="margin-bottom:10px"></div>
         <button onclick="agregarRecurrenteCfg()" class="btn btn-o" style="width:100%;font-size:var(--fs-sm)">＋ Agregar débito recurrente</button>
@@ -2802,7 +2805,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.6</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.7</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -6089,6 +6092,50 @@ function limpiarRecurrenteFlujoFuturo(recurrenteId) {
   return eliminadas;
 }
 
+// Lo que se cobró cada mes. No hace falta guardarlo aparte: cada débito insertado conserva su
+// propio monto, y cambiar el precio acá nunca modifica los que ya están.
+function historialPrecioRecurrente(r) {
+  const filas = getGastosTarjetas().filter(g => g.recurrenteId === r.id && (g.moneda || 'ARS') === (r.moneda || 'ARS'))
+    .map(g => ({ fecha: g.fecha, monto: parseFloat(g.monto) || 0 }));
+  if ((r.moneda || 'ARS') === 'ARS') Object.values(DB.get('txs', {})).forEach(l => (l || []).forEach(t => {
+    if (t && t.recurrenteId === r.id) filas.push({ fecha: t.fecha, monto: parseFloat(t.monto) || 0 });
+  }));
+  return filas.filter(f => f.fecha && f.monto > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
+function htmlHistorialRecurrente(r) {
+  const h = historialPrecioRecurrente(r).slice(0, 12);
+  if (!h.length) return '';
+  const plata = m => r.moneda === 'USD' ? 'U$S ' + Number(m).toFixed(2) : fmt(m);
+  return `<div style="margin-top:12px">
+    <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">PRECIO MES A MES</div>
+    ${h.map((f, i) => {
+      const ant = h[i + 1];
+      const v = ant ? (f.monto - ant.monto) / ant.monto * 100 : 0;
+      const [a, m, d] = f.fecha.split('-');
+      return `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm)">
+        <span style="flex:1;color:var(--muted)">${d}/${m}/${a.slice(2)}</span>
+        ${Math.abs(v) >= 0.5 ? `<span style="color:${v > 0 ? 'var(--red)' : 'var(--bonif)'}">${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(0)}%</span>` : ''}
+        <span style="font-weight:700;min-width:70px;text-align:right">${plata(f.monto)}</span>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// Pasa el precio que cobró el banco a los próximos débitos. Si el gasto es viejo y después ya
+// hubo otro precio, no se toca: sería volver atrás. Devuelve true si lo cambió.
+function actualizarPrecioRecurrente(g, nuevo) {
+  if (!g.recurrenteId || !(nuevo > 0)) return false;
+  const lista = getRecurrentes();
+  const r = lista.find(x => x.id === g.recurrenteId);
+  if (!r || (r.moneda || 'ARS') !== (g.moneda || 'ARS') || r.monto === nuevo) return false;
+  if (historialPrecioRecurrente(r).some(f => f.fecha > g.fecha && f.monto !== r.monto)) return false;
+  r.monto = nuevo;
+  saveRecurrentes(lista);
+  if (typeof renderRecurrentesCfg === 'function') renderRecurrentesCfg();
+  return true;
+}
+
 function renderRecurrentesCfg() {
   const el = document.getElementById('cfg-recurrentes-list');
   if (!el) return;
@@ -6170,6 +6217,7 @@ function renderRecurrentesCfg() {
           <input type="number" min="1" max="31" value="${r.diaDelMes||1}" oninput="actualizarRecurrenteCfg('${r.id}','diaDelMes',this.value)" class="fi" style="width:70px;font-size:var(--fs-sm);padding:7px 8px;text-align:center">
         </div>
         ${r.moneda==='USD' ? `<div id="conv-label-${r.id}" style="font-size:var(--fs-xs);color:var(--muted);margin-top:6px">≈ ${fmt((r.monto||0) * TC)} al TC actual (${fmt(TC)}) — al insertarse, se ajusta al TC vigente ese día.</div>` : ''}
+        ${htmlHistorialRecurrente(r)}
         <button onclick="guardarRecurrenteCfg('${r.id}')" class="btn btn-p" style="width:100%;margin-top:12px;font-size:var(--fs-sm);padding:9px">💾 Guardar</button>
       </div>
     </div>`;
@@ -10965,8 +11013,8 @@ function concilRenderResultado() {
     ${bloque('⚠ Monto distinto', 'var(--yellow)', d.montoDistinto, (p, i) => `
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:0">
-          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.a.g.tipo}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${p.b.desc} · ${p.b.fecha}</div>
+          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${gtTitulo(p.a.g)}</div>
+          <div style="font-size:var(--fs-xs);color:var(--muted)">${p.b.desc} · ${p.b.fecha.split('-').reverse().slice(0, 2).join('/')}${p.a.g.recurrenteId ? ' · débito automático' : ''}</div>
         </div>
         <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0;text-align:right">
           <span style="color:var(--muted)">${p.a.esUsd ? 'U$S ' + p.a.m.toFixed(2) : fmt(p.a.m)}</span><br>
@@ -11173,9 +11221,11 @@ async function concilUsarMontoBanco(i) {
   saveGastosTarjetas(gastos);
   d.totalAppArs += p.a.esUsd ? 0 : (nuevo - anterior);
   d.montoDistinto.splice(i, 1);
+  const sigue = actualizarPrecioRecurrente(g, nuevo);
   concilRenderResultado();
   renderGastosTarjetas();
-  showToast(`✓ ${g.tipo}: ${fmt(anterior)} → ${fmt(nuevo)}`);
+  const plata = m => gtMontoTxt({ monto: m, moneda: g.moneda });
+  showToast(`✓ ${gtTitulo(g)}: ${plata(anterior)} → ${plata(nuevo)}${sigue ? ', también para los próximos meses' : ''}`);
 }
 
 
