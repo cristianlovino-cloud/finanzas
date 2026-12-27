@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.7.4
+  CL-Finanzas v1.7.5
+  Conciliación: cuenta TODOS los créditos del archivo (anulaciones y bonificaciones de compras del
+  resumen anterior), salvo los pagos. Débitos automáticos: se cruzan aunque se cobren otro día.
+  --- v1.7.4 ---
   Conciliación: detecta archivos bajados DESPUÉS del cierre (van contra el resumen nuevo), deja elegir
   el resumen a mano y avisa cuando el archivo no trae el resumen completo.
   --- v1.7.3 ---
@@ -125,7 +128,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.7.4</title>
+<title>CL · Finanzas v1.7.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2796,7 +2799,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.4</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.7.5</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10165,7 +10168,8 @@ function concilNumeroCuota(desc) {
 // Palabras que aparecen en medio resumen y no identifican a nadie: si el único punto en
 // común es una de estas, no alcanza para decir que es el mismo consumo.
 const CONCIL_GENERICAS = new Set(['srl','sa','sas','pago','pagos','mercado','compra','cuota',
-  'arg','argentina','servicios','servicio','online','web','com','net','tarjeta','credito','debito']);
+  'arg','argentina','servicios','servicio','online','web','com','net','tarjeta','credito','debito',
+  'merpago','seguro','seguros','coop','compania']);
 
 function concilParecido(descBanco, textoApp) {
   const a = concilNormalizar(descBanco), b = concilNormalizar(textoApp);
@@ -10252,14 +10256,19 @@ function bonifComercio(desc) {
   return String(desc || '').replace(/^\s*bonif[a-záéíóú]*\.?\s*(de\s+)?(consumos?\b)?[\s.:\-]*/i, '').trim();
 }
 
+// Cualquier otro crédito que no sea el pago del resumen (ni un saldo) es una anulación o devolución
+function esAnulacionBanco(m) {
+  return !esBonifBanco(m.desc) && (m.ars < 0 || m.usd < 0) && !/\bpagos?\b|\bsaldo\b/i.test(m.desc);
+}
+
 function concilCruzarBonif(movs, app, actual, tarjetaId) {
   const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
-  const todas = movs.filter(m => esBonifBanco(m.desc)).map(m => ({
+  const todas = movs.filter(m => esBonifBanco(m.desc) || esAnulacionBanco(m)).map(m => ({
+    anul: !esBonifBanco(m.desc),
     ...m, k: -Math.abs(m.ars) / 1000, usdK: -Math.abs(m.usd), esUsd: !m.ars && !!m.usd,
     comercio: bonifComercio(m.desc), usado: false,
   }));
   todas.forEach(b => { b.m = b.esUsd ? b.usdK : b.k; });
-  const enPeriodo = b => b.fecha >= actual.inicio && b.fecha <= actual.cierre;
   const nombre = g => bonifComercio(g.servicio || g.nota || '');
   const texto = g => [g.servicio, g.nota, g.tipo].some(x => esBonifBanco(x));
 
@@ -10279,29 +10288,48 @@ function concilCruzarBonif(movs, app, actual, tarjetaId) {
     });
   };
 
-  const delPeriodo = todas.filter(enPeriodo);
+  // Un crédito con fecha anterior al inicio igual se factura en ESTE resumen si el banco lo trae
+  // acá (la compra fue el 19/11 y la bonificación entró con el cierre siguiente). Solo se descarta
+  // si ya está cargado en su propio resumen, o si es posterior al cierre.
+  const yaEnOtro = [];
+  const enEste = new Set(app.map(a => a.g.id));
+  const otros = getGastosTarjetas()
+    .filter(g => g.tarjetaId === tarjetaId && !enEste.has(g.id) && (parseFloat(g.monto) || 0) < 0)
+    .map(g => ({ g, m: parseFloat(g.monto), esUsd: g.moneda === 'USD', usado: false }));
+  todas.filter(b => b.fecha < actual.inicio).forEach(b => {
+    const c = otros.find(c => !c.usado && c.esUsd === b.esUsd && Math.abs(c.m - b.m) <= 0.6
+      && dias(b.fecha, c.g.fechaCompra || c.g.fecha) <= 5 && (!nombre(c.g) || concilParecido(b.comercio, nombre(c.g))));
+    if (c) { c.usado = true; yaEnOtro.push(b); }
+  });
+  const delPeriodo = todas.filter(b => b.fecha <= actual.cierre && !yaEnOtro.includes(b));
   const coinciden = [], signoMal = [];
   emparejar(delPeriodo, app.filter(a => a.m < 0), (b, c) => coinciden.push({ a: c, b }));
   // Cargadas como gasto por error: suman en vez de restar
   emparejar(delPeriodo, app.filter(a => a.m > 0 && !a.cuota && texto(a.g)), (b, c) => signoMal.push({ a: c, b }));
 
   // De otro resumen: se avisa, pero no se carga ni se cuenta acá
-  const deOtro = todas.filter(b => !enPeriodo(b));
+  const deOtro = todas.filter(b => !delPeriodo.includes(b));
 
   // ¿De quién es? Del que hizo la compra que la originó
   const gastos = getGastosTarjetas().filter(g => g.tarjetaId === tarjetaId && (parseFloat(g.monto) || 0) > 0);
   const faltan = delPeriodo.filter(b => !b.usado);
   faltan.forEach(b => {
-    const orig = b.comercio ? gastos
+    let orig = b.comercio ? gastos
       .filter(g => dias(g.fechaCompra || g.fecha, b.fecha) <= 45 && (g.servicio || g.nota) && concilParecido(b.comercio, g.servicio || g.nota))
       .sort((x, y) => dias(x.fechaCompra || x.fecha, b.fecha) - dias(y.fechaCompra || y.fecha, b.fecha))[0] : null;
+    if (b.anul) {
+      // La compra anulada tiene el mismo importe: sirve aunque se haya cargado sin el comercio
+      orig = gastos.filter(g => (g.moneda === 'USD') === b.esUsd && Math.abs(g.monto + b.m) <= 0.6 && dias(g.fechaCompra || g.fecha, b.fecha) <= 30)
+        .sort((x, y) => dias(x.fechaCompra || x.fecha, b.fecha) - dias(y.fechaCompra || y.fecha, b.fecha))[0] || orig;
+      // Va en la misma categoría que la compra, así esa categoría queda neta
+      b.tipo = orig ? String(orig.tipo || '').replace(/\s*\(cuota[^)]*\)/i, '').trim() : null;
+    }
     const q = orig && (orig.gastoDe || orig.cargadoPor);
     b.quien = ['Cris', 'Lara', 'Emma'].includes(q) ? q : null;
   });
 
   return {
     coinciden, signoMal, faltan, deOtro,
-    ignorados: movs.filter(m => !esBonifBanco(m.desc) && (m.ars < 0 || m.usd < 0) && !/\bpago\b/i.test(m.desc)),
     totalBancoArs: delPeriodo.reduce((s, b) => s + (b.esUsd ? 0 : b.k), 0),
   };
 }
@@ -10316,16 +10344,16 @@ function htmlConcilBonif(d) {
     <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
       <div style="flex:1;min-width:0">
         <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.comercio || b.desc}</div>
-        <div style="font-size:var(--fs-xs);color:var(--muted)">${dia(b.fecha)} · <b style="color:var(--bonif)">${monto(b)}</b></div>
+        <div style="font-size:var(--fs-xs);color:var(--muted)">${dia(b.fecha)}${b.anul ? ' · anulación' : ''} · <b style="color:var(--bonif)">${monto(b)}</b></div>
       </div>${extra}
     </div>`;
   let h = '';
-  if (x.coinciden.length) h += `<div style="font-size:var(--fs-xs);color:var(--bonif);margin-top:4px">✓ ${x.coinciden.length} bonificaci${x.coinciden.length > 1 ? 'ones coinciden' : 'ón coincide'}</div>`;
+  if (x.coinciden.length) h += `<div style="font-size:var(--fs-xs);color:var(--bonif);margin-top:4px">✓ ${x.coinciden.length} ${x.coinciden.some(p => p.b.anul) ? 'crédito' + (x.coinciden.length > 1 ? 's coinciden' : ' coincide') : 'bonificaci' + (x.coinciden.length > 1 ? 'ones coinciden' : 'ón coincide')}</div>`;
   if (x.faltan.length) {
     const tot = usd => x.faltan.filter(b => b.esUsd === usd).reduce((s, b) => s + b.m, 0);
     const totales = [tot(false) && gtMontoTxt({ monto: tot(false) }), tot(true) && gtMontoTxt({ monto: tot(true), moneda: 'USD' })].filter(Boolean).join(' · ');
     h += `<div style="margin-top:14px">
-      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--bonif);margin-bottom:6px">Bonificaciones sin cargar (${x.faltan.length})</div>
+      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--bonif);margin-bottom:6px">${x.faltan.some(b => b.anul) ? 'Créditos sin cargar' : 'Bonificaciones sin cargar'} (${x.faltan.length})</div>
       ${x.faltan.map((b, i) => fila(b, `
         <select id="concil-bq-${i}" class="fi" onchange="_concilDatos.bonif.faltan[${i}].quien=this.value" style="width:100px;flex-shrink:0;padding:0;font-size:var(--fs-xs)">
           ${['Cris', 'Lara', 'Emma'].map(q => `<option value="${q}" ${q === (b.quien || _concilQuienDefault) ? 'selected' : ''}>${q}</option>`).join('')}
@@ -10338,8 +10366,7 @@ function htmlConcilBonif(d) {
       <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--red);margin-bottom:6px">Bonificaciones cargadas como gasto (${x.signoMal.length})</div>
       ${x.signoMal.map((p, i) => fila(p.b, `<button onclick="concilCorregirBonif(${i})" style="${btn}">Que reste</button>`)).join('')}
     </div>`;
-  if (x.deOtro.length) h += `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:8px">${x.deOtro.length} bonificaci${x.deOtro.length > 1 ? 'ones del archivo son' : 'ón del archivo es'} de otro resumen y no se cuenta${x.deOtro.length > 1 ? 'n' : ''} acá: ${x.deOtro.map(b => `${b.comercio || b.desc} ${dia(b.fecha)}`).join(', ')}</div>`;
-  if (x.ignorados.length) h += `<div style="font-size:var(--fs-xs);color:var(--yellow);margin-top:8px">Otros créditos del archivo que no tomé: ${x.ignorados.map(m => `${m.desc} ${dia(m.fecha)}`).join(', ')}</div>`;
+  if (x.deOtro.length) h += `<div style="font-size:var(--fs-xs);color:var(--muted);margin-top:8px">${x.deOtro.length} crédito${x.deOtro.length > 1 ? 's del archivo son' : ' del archivo es'} de otro resumen y no se cuenta${x.deOtro.length > 1 ? 'n' : ''} acá: ${x.deOtro.map(b => `${b.comercio || b.desc} ${dia(b.fecha)}`).join(', ')}</div>`;
   return h;
 }
 
@@ -10354,7 +10381,7 @@ async function concilCargarBonif(i) {
   if (!d || !d.bonif) return;
   const lote = i === undefined ? d.bonif.faltan.slice() : [d.bonif.faltan[i]].filter(Boolean);
   if (!lote.length || !(await concilBonifOkConciliado(d))) return;
-  const tipo = agregarCategoriaConsumoSiNoExiste('Bonificaciones');
+  const tipoBonif = lote.some(b => !(b.anul && b.tipo)) ? agregarCategoriaConsumoSiNoExiste('Bonificaciones') : null;
   const gastos = getGastosTarjetas();
   lote.forEach((b, n) => {
     if (!d.bonif.faltan.includes(b)) return; // doble toque
@@ -10362,7 +10389,10 @@ async function concilCargarBonif(i) {
     const monto = Math.round(b.m * 100) / 100; // con decimales: muchas son de menos de mil pesos
     const g = {
       id: 'gt_' + Date.now() + '_b' + n + '_' + Math.random().toString(36).slice(2, 6),
-      tarjetaId: d.tarjeta.id, fecha: b.fecha, tipo, nota: b.desc, monto, moneda: b.esUsd ? 'USD' : 'ARS',
+      tarjetaId: d.tarjeta.id,
+      // Si la compra es anterior al inicio, se ubica en este resumen y se conserva la fecha real
+      ...(b.fecha < d.actual.inicio ? { fecha: d.actual.inicio, fechaCompra: b.fecha } : { fecha: b.fecha }),
+      tipo: (b.anul && b.tipo) || tipoBonif, nota: b.desc, monto, moneda: b.esUsd ? 'USD' : 'ARS',
       cargadoPor: 'Cris', gastoDe: quien, ts: Date.now(), notas: 'Importado del detalle del banco',
     };
     gastos.push(g);
@@ -10373,7 +10403,18 @@ async function concilCargarBonif(i) {
   saveGastosTarjetas(gastos);
   concilRenderResultado();
   renderGastosTarjetas();
-  showToast(lote.length > 1 ? `✓ ${lote.length} bonificaciones cargadas` : `✓ Bonificación ${lote[0].comercio} cargada`);
+  showToast(lote.length > 1 ? `✓ ${lote.length} créditos cargados: ya restan` : `✓ ${lote[0].comercio} cargado: ya resta`);
+}
+
+// Borra de la app un gasto que el banco no cobró, y vuelve a cruzar
+async function concilQuitar(id) {
+  const d = _concilDatos;
+  const g = getGastosTarjetas().find(x => x.id === id);
+  if (!d || !g || !(await concilBonifOkConciliado(d))) return;
+  if (!(await appConfirm(`¿Borrar ${gtTitulo(g)} (${gtMontoTxt(g)}) de este resumen?\n\nHacelo solo si el banco no te lo cobró.${g.recurrenteId ? ' El débito automático sigue activo para los próximos meses.' : ''}`))) return;
+  eliminarGastoTarjeta(id);
+  concilElegirResumen(d.actual.cierre);
+  showToast('✓ Borrado');
 }
 
 async function concilCorregirBonif(i) {
@@ -10527,7 +10568,10 @@ function concilCruzar(movs, meta, cierreManual) {
       if (!concilParecido(b.desc, nombre)) return false;               // sin el mismo comercio, no es el mismo consumo
       if (!!a.cuota !== !!b.cuota) return false;                    // una cuota nunca es un gasto suelto
       if (a.cuota && b.cuota.total !== a.cuota.total) return false; // ni una cuota de otra compra
-      if (!a.cuota && dias(b.fecha, a.g.fecha) > 8) return false;
+      // Un débito automático se carga el día configurado y el banco lo cobra cuando quiere: dentro
+      // del mismo resumen alcanza con el comercio. Para el resto sigue el tope de 8 días.
+      const recu = a.g.recurrenteId && (a.g.servicio || a.g.nota);
+      if (!a.cuota && !recu && dias(b.fecha, a.g.fecha) > 8) return false;
       return Math.abs(montoBanco(b, a.esUsd) - a.m) / Math.max(montoBanco(b, a.esUsd), 0.001) <= 0.25;
     });
     if (!c.length) return;
@@ -10786,17 +10830,18 @@ function concilRenderResultado() {
 
     ${bloque('↔ Cuota en otro período', 'var(--orange)', d.desfasadas, (p) => `
       <div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:var(--fs-xs);color:var(--muted2)">
-        <b style="color:var(--text)">${p.a.g.tipo}</b> — el banco la factura como cuota ${p.b.cuota.n}/${p.b.cuota.total} (${p.b.desc}).
+        <b style="color:var(--text)">${gtTitulo(p.a.g)}${gtSecundario(p.a.g) ? ' ' + gtSecundario(p.a.g) : ''}</b> — el banco la factura como cuota ${p.b.cuota.n}/${p.b.cuota.total} (${p.b.desc}).
         Movela desde el listado de la tarjeta.
       </div>`)}
 
     ${bloque('❓ En la app, no en el banco', 'var(--muted)', d.sobran, (a) => `
       <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:0">
-          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.g.tipo}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${a.g.fecha} · ${a.g.cargadoPor || ''}</div>
+          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${gtTitulo(a.g)}</div>
+          <div style="font-size:var(--fs-xs);color:var(--muted)">${[(a.g.fechaCompra || a.g.fecha).split('-').reverse().slice(0, 2).join('/'), gtSecundario(a.g), a.g.gastoDe || a.g.cargadoPor].filter(Boolean).join(' · ')}</div>
         </div>
         <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${gtMontoTxt(a.g)}</div>
+        ${a.cuota ? '' : `<button onclick="concilQuitar('${a.g.id}')" style="background:none;border:1px solid var(--border2);color:var(--red);border-radius:8px;padding:5px 9px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Quitar</button>`}
       </div>`)}
 
     ${d.faltan.length === 0 && d.montoDistinto.length === 0 && d.sobran.length === 0 && d.desfasadas.length === 0 && !(d.bonif && (d.bonif.faltan.length || d.bonif.signoMal.length))
