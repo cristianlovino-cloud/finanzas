@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.1
+  CL-Finanzas v1.9.2
+  Flujo: una categoría que estaba en el presupuesto en $0 (o en Fijos y Variables a la vez) salía dos veces.
+  Barras con fondo oscuro en modo oscuro.
+  --- v1.9.1 ---
   Cuentas: botón Transferir (arriba y en cada cuenta), que abre la transferencia en una ventana y muestra
   cómo quedan los saldos antes de confirmar.
   --- v1.9.0 ---
@@ -173,7 +176,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.1</title>
+<title>CL · Finanzas v1.9.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1481,8 +1484,8 @@ button[style*="background: var(--green)"]{
 .dv-tot b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.5rem*var(--fnk,1));line-height:1.2}
 .pr{padding:11px 0 12px;border-bottom:1px solid var(--border)}
 .pr-e{font-size:var(--fs-md);white-space:nowrap}
-.pr-b{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--track,#e2e8f0);margin:6px 0}
-[data-theme="dark"] .pr-b{background:rgba(255,255,255,.12)}
+.pr-b{display:flex;height:14px;border-radius:7px;overflow:hidden;background:rgba(255,255,255,.14);margin:6px 0}
+[data-theme="light"] .pr-b{background:#e2e8f0}
 .pr-b i{display:block;height:100%;background:linear-gradient(90deg,#0369a1,#38bdf8)}
 .pr-b i.ex{background:linear-gradient(90deg,#be123c,#fb7185);border-left:2px solid var(--s1)}
 .pr-p{font-size:var(--fs-sm);color:var(--muted)}
@@ -2925,7 +2928,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.1</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.2</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4835,8 +4838,9 @@ function renderFlujo() {
   }
 
   // Barras presupuestado vs real
-  const realFijosTotal = plan.fijos.reduce((s,r) => s + (realTotals[r.l] || 0), 0);
-  const realVarsTotal  = plan.vars.reduce((s,r)  => s + (realTotals[r.l] || 0), 0);
+  const nomFijos = new Set(plan.fijos.map(r => r.l)), nomVars = new Set(plan.vars.map(r => r.l).filter(l => !nomFijos.has(l)));
+  const realDe = nombres => [...nombres].reduce((s, l) => s + (realTotals[l] || 0), 0);
+  const realFijosTotal = realDe(nomFijos), realVarsTotal = realDe(nomVars);
 
   // La barra completa es lo previsto. Si te pasaste, completa pasa a ser lo gastado: el azul llega
   // hasta donde alcanzaba el presupuesto y el rojo es el excedente.
@@ -4855,8 +4859,9 @@ function renderFlujo() {
   [...plan.fijos, ...plan.vars].forEach(r => planMap[r.l] = (planMap[r.l]||0) + r.v);
 
   // Separate: plan cats (show presup vs real) + unmatched tx cats (show only real, mark as sin presup)
-  const planCats     = [...plan.fijos.map(r=>r.l), ...plan.vars.map(r=>r.l)];
-  const unmatchedCats = Object.keys(realTotals).filter(c => !planMap[c]);
+  // Cada categoría una sola vez: puede estar en Fijos y en Variables, o en el plan con $0
+  const planCats     = [...new Set([...plan.fijos.map(r=>r.l), ...plan.vars.map(r=>r.l)])];
+  const unmatchedCats = Object.keys(realTotals).filter(c => !planCats.includes(c));
 
   // Ajustes por reasignación: se suman al presupuesto mostrado, dejando el plan original
   // intacto por debajo (la fila muestra el original tachado para que se vea el movimiento).
