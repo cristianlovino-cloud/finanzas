@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.0
+  CL-Finanzas v1.9.1
+  Cuentas: botón Transferir (arriba y en cada cuenta), que abre la transferencia en una ventana y muestra
+  cómo quedan los saldos antes de confirmar.
+  --- v1.9.0 ---
   Pagos de tarjeta: cuentan en Flujo el día que salen de la cuenta y bajan lo que falta pagar del resumen
   (y la línea de esa tarjeta en el Presupuesto, si el resumen ya está conciliado). Análisis los sigue cruzando
   con su resumen, para no contarlos dos veces. Los ya cargados se corrigen solos.
@@ -170,7 +173,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.0</title>
+<title>CL · Finanzas v1.9.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1426,6 +1429,12 @@ button[style*="background: var(--green)"]{
 .iv-lapiz{background:none;border:none;color:var(--muted);font-size:1.1rem;min-width:32px;min-height:36px;cursor:pointer;flex-shrink:0}
 .iv-rg span:first-child i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:8px}
 .iv-rg em{display:inline-block;width:44px;text-align:right;font-style:normal;color:var(--muted);font-size:var(--fs-sm)}
+.ct-tr{width:100%;margin-top:16px;padding:13px;border-radius:14px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.14);color:#fff;font-family:var(--fm);font-size:var(--fs-md);font-weight:700;cursor:pointer}
+.ct-tr-c{border:1px solid var(--border2);background:none;color:var(--text);border-radius:10px;padding:8px 10px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.ct-tr-m{display:flex;gap:8px;align-items:center}
+.ct-tr-m #ct-transf-monto{flex:1;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.5rem*var(--fnk,1));text-align:right}
+.ct-tr-m .csel-wrap{flex:0 0 100px;width:100px}
+.ct-tr-p{background:var(--s2);border-radius:12px;padding:8px 12px 12px;margin-bottom:14px;font-size:var(--fs-sm)}
 .cg-tipos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .cg-tipos .tipo-btn{border:1px solid var(--border);background:var(--s1);color:var(--muted);padding:10px 2px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer;text-align:center}
 .cg-tipos .tipo-btn i{display:block;font-style:normal;font-size:1.25rem;margin-bottom:4px}
@@ -1635,6 +1644,31 @@ button[style*="background: var(--green)"]{
 
 <!-- ALERTAS DE CONSUMO DE TARJETA -->
 <div id="alertas-consumo-banner" style="display:none"></div>
+
+<!-- TRANSFERENCIA ENTRE CUENTAS PROPIAS -->
+<div id="transf-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9000;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)cerrarTransferencia()">
+  <div class="card" role="dialog" aria-modal="true" aria-label="Transferir entre mis cuentas" style="width:100%;max-width:420px;max-height:90vh;overflow-y:auto;margin:0">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div class="ct" style="margin:0">Transferir</div>
+      <button type="button" onclick="cerrarTransferencia()" aria-label="Cerrar" style="background:none;border:none;color:var(--muted);font-size:1.2rem;min-width:40px;min-height:40px;cursor:pointer">✕</button>
+    </div>
+    <div id="ct-favoritas" style="margin-bottom:12px"></div>
+    <div class="field"><label>Desde</label><select id="ct-desde" class="fi" onchange="cambioOrigenTransf()"></select></div>
+    <div class="field"><label>Hacia</label><select id="ct-hacia" class="fi" onchange="transfPrevia()"></select></div>
+    <div class="field"><label>Monto</label>
+      <div class="ct-tr-m">
+        <input type="text" inputmode="decimal" id="ct-transf-monto" class="fi" placeholder="0" autocomplete="off" oninput="fmtMontoInput(this);transfPrevia()">
+        <select id="ct-transf-moneda" class="fi" onchange="transfPrevia()">
+          <option value="ARS">ARS</option>
+          <option value="USD">USD</option>
+        </select>
+      </div>
+    </div>
+    <div id="ct-transf-previa" aria-live="polite"></div>
+    <button type="button" onclick="hacerTransferencia()" class="btn btn-g btn-full">⇄ Transferir</button>
+    <button type="button" onclick="guardarTransferenciaFavorita()" class="btn btn-o btn-full" style="margin-top:8px;font-size:var(--fs-sm)">☆ Guardar estas cuentas como favorito</button>
+  </div>
+</div>
 
 <!-- TOAST -->
 <div class="toast-wrap"><div class="toast" id="toast"></div></div>
@@ -2072,6 +2106,7 @@ button[style*="background: var(--green)"]{
     <div class="gt-hero-n" id="ct-total-ars">$0</div>
     <div class="gt-hero-usd" id="ct-total-usd">U$S 0</div>
     <div id="ct-por-tipo"></div>
+    <button type="button" class="ct-tr" onclick="abrirTransferencia()">⇄ Transferir entre mis cuentas</button>
   </div>
 
   <!-- ESTADO DE CUENTA (se abre al tocar ▤ en una cuenta) -->
@@ -2136,28 +2171,10 @@ button[style*="background: var(--green)"]{
 
   <!-- TRANSFERENCIA + HISTORIAL -->
   <div class="card" style="margin-bottom:14px">
-    <div class="ct">Transferencia entre cuentas</div>
-    <div id="ct-favoritas" style="margin-bottom:10px"></div>
-    <div class="r2" style="margin-bottom:10px">
-      <div class="field"><label>Desde</label><select id="ct-desde" class="fi" onchange="autoDestinoTransferencia()"></select></div>
-      <div class="field"><label>Hacia</label><select id="ct-hacia" class="fi"></select></div>
-    </div>
-    <div class="r2" style="margin-bottom:10px">
-      <div class="field"><label>Monto</label><input type="number" id="ct-transf-monto" class="fi" placeholder="0" step="0.01"></div>
-      <div class="field"><label>Moneda</label>
-        <select id="ct-transf-moneda" class="fi">
-          <option value="ARS">ARS $</option>
-          <option value="USD">USD U$S</option>
-        </select>
-      </div>
-    </div>
-    <button onclick="hacerTransferencia()" class="btn btn-g btn-full">⇄ Transferir</button>
-    <button onclick="guardarTransferenciaFavorita()" class="btn btn-o btn-full" style="margin-top:6px;font-size:var(--fs-xs)">☆ Guardar este par como favorito</button>
-
     <!-- Historial -->
-    <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
+    <div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px">
-        <div style="font-family:var(--fh);font-size:var(--fs-sm);font-weight:700;color:var(--muted2);text-transform:uppercase;letter-spacing:.08em">Historial de movimientos</div>
+        <div class="ct" style="margin:0">Movimientos</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <select id="ct-tipo-fil" class="fi" style="width:auto;padding:4px 8px;font-size:var(--fs-xs)" onchange="renderHistorialTransf()">
             <option value="">Todos</option>
@@ -2908,7 +2925,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.0</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.1</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -8860,12 +8877,13 @@ function renderCuentas() {
              sin querer reclasifica la cuenta (y con ella los totales por tipo), y es algo que
              se define una vez, no todos los días. El ajuste y la reconciliación quedan siempre
              a mano porque son de uso cotidiano. -->
-        <div style="display:${abierta ? 'flex' : 'none'};align-items:center;gap:6px;margin-top:8px;padding-left:42px">
+        <div style="display:${abierta ? 'flex' : 'none'};align-items:center;gap:6px;margin-top:8px;padding-left:${cuentasEditMode ? 0 : 42}px;flex-wrap:wrap">
           ${cuentasEditMode
             ? `<select onchange="cambiarTipoCuenta(${i}, this.value)" class="fi" style="width:128px;flex-shrink:0;padding:4px 8px;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em">
                  ${tipoOpts.map(([v,l]) => `<option value="${v}" ${ct.tipo===v?'selected':''}>${l}</option>`).join('')}
                </select>`
             : ''}
+          <button type="button" class="ct-tr-c" onclick="abrirTransferencia(${i})">⇄ Transferir</button>
           <div style="flex:1;min-width:4px"></div>
           <input type="number" placeholder="ajuste" step="0.01"
             style="flex:1;min-width:0;background:var(--s2);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:4px 6px;font-size:var(--fs-sm);font-family:var(--fm);text-align:right"
@@ -9007,6 +9025,43 @@ function toggleEdicionCuentas() {
 // sugerencia — se puede cambiar a mano.
 function prefijoBanco(nombre) {
   return (nombre || '').trim().split(/\s+/)[0].toUpperCase();
+}
+
+function montoTransf() {
+  return parseFloat(document.getElementById('ct-transf-monto').value.replace(/\./g, '').replace(',', '.')) || 0;
+}
+function abrirTransferencia(desde) {
+  const poner = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  document.getElementById('ct-transf-monto').value = '';
+  poner('ct-hacia', '');
+  poner('ct-desde', desde === undefined ? '' : String(desde));
+  renderTransfFavoritas();
+  document.getElementById('transf-overlay').style.display = 'flex';
+}
+function cerrarTransferencia() {
+  document.getElementById('transf-overlay').style.display = 'none';
+}
+function cambioOrigenTransf() {
+  const ct = getCuentas()[parseInt(document.getElementById('ct-desde').value)];
+  const m = document.getElementById('ct-transf-moneda');
+  if (ct && m.value !== ct.moneda) { m.value = ct.moneda; m.dispatchEvent(new Event('change', { bubbles: true })); }
+  autoDestinoTransferencia();
+  transfPrevia();
+}
+// Cómo quedan los saldos, antes de confirmar
+function transfPrevia() {
+  const el = document.getElementById('ct-transf-previa');
+  if (!el) return;
+  const cuentas = getCuentas(), d = cuentas[parseInt(document.getElementById('ct-desde').value)], h = cuentas[parseInt(document.getElementById('ct-hacia').value)];
+  const m = montoTransf(), mon = document.getElementById('ct-transf-moneda').value;
+  if (!d || !h || d === h || !(m > 0)) { el.innerHTML = ''; return; }
+  const linea = (c, signo) => {
+    const queda = (parseFloat(c.saldo) || 0) + (c.moneda === mon ? signo * m : 0);
+    return `<div class="ov-l" style="margin-top:4px"><span>${c.nombre} queda en</span><b style="color:${queda < -0.005 ? 'var(--red)' : 'var(--text)'}">${fmtSaldo(queda, c.moneda)}</b></div>`;
+  };
+  const otra = d.moneda !== h.moneda ? (d.moneda === mon ? h : d) : null;
+  el.innerHTML = `<div class="ct-tr-p">${linea(d, -1)}${linea(h, 1)}
+    ${otra ? `<div style="margin-top:8px;color:var(--orange)">Son monedas distintas: el saldo de ${otra.nombre} no cambia. Ajustalo después desde esa cuenta.</div>` : ''}</div>`;
 }
 
 function autoDestinoTransferencia() {
@@ -10405,7 +10460,7 @@ function renderHistorialTransf() {
 function hacerTransferencia() {
   const desde  = parseInt(document.getElementById('ct-desde').value);
   const hacia  = parseInt(document.getElementById('ct-hacia').value);
-  const monto  = parseFloat(document.getElementById('ct-transf-monto').value);
+  const monto  = montoTransf();
   const moneda = document.getElementById('ct-transf-moneda').value;
 
   if (isNaN(desde) || isNaN(hacia)) { showToast('Elegí las cuentas', '#f43f5e'); return; }
@@ -10428,6 +10483,7 @@ function hacerTransferencia() {
   registrarMovimiento(ctDesde.nombre, 'transferencia', -monto, moneda, '→ ' + ctHacia.nombre, null, transfId);
   registrarMovimiento(ctHacia.nombre, 'transferencia',  monto, moneda, '← ' + ctDesde.nombre, null, transfId);
   document.getElementById('ct-transf-monto').value = '';
+  cerrarTransferencia();
   showToast('✓ Transferencia: ' + ctDesde.nombre + ' → ' + ctHacia.nombre);
 }
 
@@ -17727,6 +17783,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // atributos), así que sondeamos liviano para reflejar cambios hechos por el resto del
     // código (ej. sel.value = 'x' desde otra función) en el texto del trigger.
     let lastVal = sel.value;
+    sel.addEventListener('change', () => { lastVal = sel.value; syncTrigger(sel, trigger); });
     const poll = setInterval(() => {
       if (!sel.isConnected) { clearInterval(poll); return; } // el select fue removido (re-render del contenedor padre)
       if (sel.value !== lastVal) { lastVal = sel.value; syncTrigger(sel, trigger); }
