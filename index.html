@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.2
+  CL-Finanzas v1.9.3
+  Débitos recurrentes: diseño nuevo y persona (Cris, Lara o Emma) a la que se le suma el consumo.
+  Logos: aparecen también los brokers de Inversiones, y cada entidad desconocida tiene el suyo.
+  --- v1.9.2 ---
   Flujo: una categoría que estaba en el presupuesto en $0 (o en Fijos y Variables a la vez) salía dos veces.
   Barras con fondo oscuro en modo oscuro.
   --- v1.9.1 ---
@@ -176,7 +179,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.2</title>
+<title>CL · Finanzas v1.9.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1438,6 +1441,18 @@ button[style*="background: var(--green)"]{
 .ct-tr-m #ct-transf-monto{flex:1;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.5rem*var(--fnk,1));text-align:right}
 .ct-tr-m .csel-wrap{flex:0 0 100px;width:100px}
 .ct-tr-p{background:var(--s2);border-radius:12px;padding:8px 12px 12px;margin-bottom:14px;font-size:var(--fs-sm)}
+.rc-pers{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.2);display:grid;gap:7px;font-size:var(--fs-sm)}
+.rc-pers div{display:flex;justify-content:space-between;gap:10px}
+.rc-pers i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;border:1px solid rgba(255,255,255,.5)}
+.rc-q{align-items:center;gap:10px;margin:10px 0 0 52px;font-size:var(--fs-sm);color:var(--muted);flex-wrap:wrap}
+.rc-ch{display:flex;gap:6px;flex-wrap:wrap}
+.rc-ch button{border:1px solid var(--border2);background:none;color:var(--text);border-radius:18px;padding:8px 13px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.rc-det{background:var(--s2);border-radius:14px;padding:14px 12px 12px;margin-top:12px}
+.rc-det .field label{text-transform:none;letter-spacing:0;font-size:var(--fs-sm)}
+.rc-m{display:flex;gap:8px;align-items:center}
+.rc-m>input{flex:1;min-width:0;text-align:right;font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.4rem*var(--fnk,1))}
+.rc-m .csel-wrap{flex:0 0 100px;width:100px}
+.rc-fin{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:14px}
 .cg-tipos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .cg-tipos .tipo-btn{border:1px solid var(--border);background:var(--s1);color:var(--muted);padding:10px 2px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer;text-align:center}
 .cg-tipos .tipo-btn i{display:block;font-style:normal;font-size:1.25rem;margin-bottom:4px}
@@ -2716,7 +2731,7 @@ button[style*="background: var(--green)"]{
     <div class="card" style="margin-bottom:14px">
       <div class="ct">🎨 Logos de bancos</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
-        Cada cuenta y tarjeta muestra una pastilla con el color y las iniciales de su entidad.
+        Cada cuenta, tarjeta y broker muestra una pastilla con el color y las iniciales de su entidad.
         Si querés los logos reales, subí la imagen de cada uno acá y reemplaza al monograma en toda la app.
         Se guarda chiquita (72px) dentro de tu backup.
       </p>
@@ -2839,7 +2854,7 @@ button[style*="background: var(--green)"]{
       </div>
       <div id="rec-cfg-body" style="display:none;margin-top:12px">
         <p style="font-size:var(--fs-sm);color:var(--muted2);margin-bottom:12px;line-height:1.5">
-          Para gastos fijos que se debitan solos (seguros, suscripciones). La app los carga automáticamente cada mes con el monto que configurés acá — cada mes ya cargado conserva su precio. Si aumenta, al conciliar tocá "Usar" y queda el nuevo para los próximos, o cambialo acá.
+          Se cargan solos cada mes, a nombre de quien elijas. Si cambia el precio, los meses ya cargados conservan el suyo.
         </p>
         <div id="cfg-recurrentes-list" style="margin-bottom:10px"></div>
         <button onclick="agregarRecurrenteCfg()" class="btn btn-o" style="width:100%;font-size:var(--fs-sm)">＋ Agregar débito recurrente</button>
@@ -2928,7 +2943,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.2</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.3</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -3879,7 +3894,10 @@ function bancoDe(nombre) {
   const sigla = palabras.length >= 2
     ? (palabras[0][0] + palabras[1][0]).toUpperCase()
     : (txt.trim().slice(0, 2) || '··').toUpperCase();
-  return Object.assign({}, BANCO_GENERICO, { sigla });
+  // Cada entidad desconocida tiene su propia clave: con una sola compartida, el logo de una
+  // les quedaba a todas.
+  const clave = txt.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return Object.assign({}, BANCO_GENERICO, { sigla, key: clave ? 'otro-' + clave : 'otro', nombre: txt.trim() || BANCO_GENERICO.nombre });
 }
 
 function getLogosBancos() {
@@ -3890,7 +3908,7 @@ function getLogosBancos() {
 function bancoBadge(nombre, size) {
   const b = bancoDe(nombre);
   const px = size || 30;
-  const logo = getLogosBancos()[b.key];
+  const logos = getLogosBancos(), logo = logos[b.key] || (b.key.startsWith('otro-') ? logos.otro : null);
   const base = `width:${px}px;height:${px}px;border-radius:50%;flex-shrink:0;`
              + `display:flex;align-items:center;justify-content:center;overflow:hidden`;
   if (logo) {
@@ -3907,8 +3925,9 @@ function bancosEnUso() {
   const nombres = [];
   try { getCuentas().forEach(c => nombres.push(c.nombre)); } catch (e) {}
   try { getTarjetas().forEach(t => nombres.push(t.nombre)); } catch (e) {}
+  try { getInv().forEach(i => nombres.push(i.broker)); } catch (e) {}
   const vistos = {};
-  nombres.forEach(n => { const b = bancoDe(n); if (!vistos[b.key]) vistos[b.key] = b; });
+  nombres.filter(n => String(n || '').trim()).forEach(n => { const b = bancoDe(n); if (!vistos[b.key]) vistos[b.key] = b; });
   return Object.values(vistos);
 }
 // ── Cargador de logos reales (Config) ──
@@ -3919,13 +3938,13 @@ function renderLogosBancos() {
   if (!cont) return;
   const entidades = bancosEnUso();
   if (!entidades.length) {
-    cont.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--muted)">Cargá primero una cuenta o una tarjeta.</div>';
+    cont.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--muted)">Cargá primero una cuenta, una tarjeta o una inversión.</div>';
     return;
   }
   const logos = getLogosBancos();
   cont.innerHTML = entidades.map(b => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">
-      ${bancoBadge(b.key === 'otro' ? '' : b.nombre, 34)}
+      ${bancoBadge(b.nombre, 34)}
       <div style="flex:1;min-width:0">
         <div style="font-size:var(--fs-sm);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b.nombre}</div>
         <div style="font-size:var(--fs-xs);color:var(--muted)">${logos[b.key] ? 'logo propio' : 'monograma'}</div>
@@ -6183,13 +6202,40 @@ function excluirInstanciaRecurrente(recurrenteId, cierre) {
 }
 
 function agregarRecurrenteCfg() {
-  const lista = getRecurrentes();
-  lista.push({ id: 'rec_' + Date.now(), nombre: 'Nuevo débito', categoria: '', monto: 0, diaDelMes: 1 });
+  const lista = getRecurrentes(), id = 'rec_' + Date.now();
+  lista.push({ id, nombre: '', categoria: '', monto: 0, diaDelMes: 1 });
+  recAbiertos.add(id);
   saveRecurrentes(lista);
+  const el = document.getElementById('rec-detalle-' + id);
+  if (el) { el.scrollIntoView({ block: 'center' }); el.querySelector('input')?.focus(); }
 }
 
-function eliminarRecurrenteCfg(id) {
-  saveRecurrentes(getRecurrentes().filter(r => r.id !== id));
+async function eliminarRecurrenteCfg(id) {
+  const r = getRecurrentes().find(x => x.id === id);
+  if (!r || !(await appConfirm(`¿Borrar ${r.nombre || 'este débito'}?\n\nNo se carga más desde ahora. Los meses que ya están cargados quedan.`))) return;
+  recAbiertos.delete(id);
+  saveRecurrentes(getRecurrentes().filter(x => x.id !== id));
+}
+
+// A quién se le suma el consumo. También se pasa a los ya cargados de resúmenes sin conciliar,
+// salvo los que se hayan asignado a mano a otra persona.
+function asignarRecurrente(id, quien) {
+  const lista = getRecurrentes(), r = lista.find(x => x.id === id);
+  if (!r) return;
+  const antes = r.quien || '';
+  if (quien) r.quien = quien; else delete r.quien;
+  saveRecurrentes(lista);
+  const conciliadas = DB.get('tarjetas_conciliadas', {}), tarjetas = getTarjetas(), gastos = getGastosTarjetas();
+  let n = 0;
+  gastos.forEach(g => {
+    if (g.recurrenteId !== id || (g.gastoDe || '') === quien || (g.gastoDe && g.gastoDe !== antes)) return;
+    const t = tarjetas.find(x => x.id === g.tarjetaId), cierre = t && periodoDeGasto(t, g.fecha);
+    if (!cierre || conciliadas[g.tarjetaId + '|' + cierre]) return;
+    if (quien) g.gastoDe = quien; else delete g.gastoDe;
+    n++;
+  });
+  if (n) { saveGastosTarjetas(gastos); renderGastosTarjetas(); }
+  showToast(quien ? `✓ ${r.nombre || 'Débito'}: de ${quien}${n ? '. También lo que está sin conciliar' : ''}` : 'Quedó sin asignar');
 }
 
 function actualizarRecurrenteCfg(id, campo, valor) {
@@ -6258,7 +6304,7 @@ function htmlHistorialRecurrente(r) {
   if (!h.length) return '';
   const plata = m => r.moneda === 'USD' ? 'U$S ' + numUsd(Number(m)) : fmt(m);
   return `<div style="margin-top:12px">
-    <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">PRECIO MES A MES</div>
+    <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">Precio mes a mes</div>
     ${h.map((f, i) => {
       const ant = h[i + 1];
       const v = ant ? (f.monto - ant.monto) / ant.monto * 100 : 0;
@@ -6286,6 +6332,7 @@ function actualizarPrecioRecurrente(g, nuevo) {
   return true;
 }
 
+const recAbiertos = new Set(); // detalles desplegados: sobreviven al re-render
 function renderRecurrentesCfg() {
   const el = document.getElementById('cfg-recurrentes-list');
   if (!el) return;
@@ -6296,95 +6343,88 @@ function renderRecurrentesCfg() {
   }
   const categoriasDisponibles = obtenerCategoriasUsadas();
   const tarjetasDisponibles = getTarjetas();
+  const esUsd = r => r.moneda === 'USD';
+  const seg = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const plata = (ars, usd) => [ars || !usd ? fmt(ars) : '', usd ? gtMontoTxt({ monto: usd, moneda: 'USD' }) : ''].filter(Boolean).join(' · ');
+  const sumar = l => ({ ars: l.filter(r => !esUsd(r)).reduce((s, r) => s + (r.monto || 0), 0), usd: l.filter(esUsd).reduce((s, r) => s + (r.monto || 0), 0) });
+  const PERS = ['Cris', 'Lara', 'Emma'];
 
-  // Totales separados — sin mezclar ni convertir
-  const totalMensualARS = lista.filter(r => r.moneda !== 'USD').reduce((s,r) => s + (r.monto||0), 0);
-  const totalMensualUSD = lista.filter(r => r.moneda === 'USD').reduce((s,r) => s + (r.monto||0), 0);
+  // Pesos y dólares por separado: sin mezclar ni convertir
+  const total = sumar(lista);
+  const grupos = [...PERS, ''].map(q => ({ q, l: lista.filter(r => (r.quien || '') === q) })).filter(x => x.l.length)
+    .map(x => ({ ...x, ...sumar(x.l), c: PERSONAS_GT[x.q] || ['#475569', '#94a3b8'] }));
+  // De mayor a menor; los dólares después, porque no se comparan con pesos
+  const orden = [...lista].sort((a, b) => esUsd(a) - esUsd(b) || (b.monto || 0) - (a.monto || 0));
+  const chips = (r, conNadie) => `<div class="rc-ch">${[...PERS, ...(conNadie ? [''] : [])].map(q => {
+    const on = (r.quien || '') === q, c = PERSONAS_GT[q] || ['#475569', '#94a3b8'];
+    return `<button type="button" aria-pressed="${on}" style="${on ? `background:linear-gradient(135deg,${c.join(',')});color:#fff;border-color:transparent` : ''}" onclick="asignarRecurrente('${r.id}','${q}')">${q || 'Nadie'}</button>`;
+  }).join('')}</div>`;
 
   el.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;margin-bottom:8px;border-bottom:1px solid var(--border)">
-      <span style="font-size:var(--fs-sm);color:var(--muted)">Total mensual estimado</span>
-      <div style="text-align:right">
-        <div style="font-weight:700;font-size:var(--fs-md);color:var(--text)">${fmt(totalMensualARS)}</div>
-        ${totalMensualUSD > 0 ? `<div style="font-weight:700;font-size:var(--fs-md);color:var(--yellow)">U$S ${numUsd(Number(totalMensualUSD))}</div>` : ''}
-      </div>
+    <div class="gt-hero">
+      <div class="gt-hero-t">Por mes, en ${lista.length} ${lista.length === 1 ? 'débito' : 'débitos'}</div>
+      <div class="gt-hero-n">${fmt(total.ars)}</div>
+      ${total.usd > 0 ? `<div class="gt-hero-usd">+ ${gtMontoTxt({ monto: total.usd, moneda: 'USD' })}</div>` : ''}
+      <div class="rc-pers">${grupos.map(x => `<div><span><i style="background:linear-gradient(135deg,${x.c.join(',')})"></i>${x.q || 'Sin asignar'}</span><b>${plata(x.ars, x.usd)}</b></div>`).join('')}</div>
     </div>` +
-  lista.map(r => {
-    const tarjetaAsignada = r.tarjetaId ? tarjetasDisponibles.find(t=>t.id===r.tarjetaId) : null;
-    const destinoLabel = tarjetaAsignada
-      ? `<span style="color:var(--orange)">→ ${tarjetaAsignada.nombre}</span>`
-      : `<span style="color:var(--blue)">→ Flujo (sin tarjeta asignada)</span>`;
+  orden.map(r => {
+    const t = r.tarjetaId ? tarjetasDisponibles.find(x => x.id === r.tarjetaId) : null;
+    const abierto = recAbiertos.has(r.id), c = PERSONAS_GT[r.quien] || ['#64748b', '#94a3b8'];
+    const enFlujo = r.tarjetaId ? contarEntradasFlujo(r.id) : 0;
     return `
-    <div style="background:var(--s2);border-radius:8px;margin-bottom:8px;overflow:hidden">
-      <div style="display:flex;align-items:center;gap:8px;padding:10px;cursor:pointer" onclick="toggleRecurrenteDetalle('${r.id}')">
-        <div style="flex:1;min-width:0">
-          <div style="font-weight:600;font-size:var(--fs-md)">${r.nombre || 'Sin nombre'}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${r.categoria || '—'} · día ${r.diaDelMes||1} · ${destinoLabel}</div>
-        </div>
-        <span style="font-weight:700;font-size:var(--fs-md);color:var(--text);white-space:nowrap">${r.moneda==='USD' ? 'U$S '+r.monto : fmt(r.monto||0)}</span>
-        <span id="rec-toggle-${r.id}" style="color:var(--muted);font-size:var(--fs-sm)">▶</span>
-      </div>
-      <div id="rec-detalle-${r.id}" style="display:none;padding:0 10px 10px;border-top:1px solid var(--border)">
-        <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
-          <input type="text" value="${r.nombre}" oninput="actualizarRecurrenteCfg('${r.id}','nombre',this.value)" class="fi" style="flex:1;font-size:var(--fs-md);padding:7px 9px" placeholder="ej: Seguro Taos">
-          <button onclick="eliminarRecurrenteCfg('${r.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:var(--fs-md);padding:4px 6px">✕</button>
-        </div>
-        <div style="margin-top:8px">
-          <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">CATEGORÍA</div>
-          <select id="cat-sel-${r.id}" onchange="recurrenteCategoriaChange('${r.id}', this)" class="fi" style="width:100%;font-size:var(--fs-sm);padding:7px 8px">
-            <option value="">— elegí una categoría —</option>
-            ${categoriasDisponibles.map(c => `<option value="${c}" ${r.categoria===c?'selected':''}>${c}</option>`).join('')}
-            <option value="__nueva__">＋ Nueva categoría...</option>
-          </select>
-        </div>
-        <div style="margin-top:8px">
-          <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">TARJETA POR LA QUE SE DEBITA</div>
-          <select onchange="actualizarRecurrenteCfg('${r.id}','tarjetaId',this.value)" class="fi" style="width:100%;font-size:var(--fs-sm);padding:7px 8px">
-            <option value="">— ninguna —</option>
-            ${tarjetasDisponibles.map(t => `<option value="${t.id}" ${r.tarjetaId===t.id?'selected':''}>${t.nombre}</option>`).join('')}
-          </select>
-        </div>
-        ${r.tarjetaId && contarEntradasFlujo(r.id) > 0 ? `
-        <div style="margin-top:8px;padding:8px;background:rgba(251,146,60,.1);border-radius:6px">
-          <div style="font-size:var(--fs-xs);color:var(--orange);margin-bottom:6px">⚠ Tiene ${contarEntradasFlujo(r.id)} entrada${contarEntradasFlujo(r.id)>1?'s':''} en Flujo de cuando todavía no tenía tarjeta asignada. Revisalas: si ya pagaste esos meses, dejalas; si no, podés borrarlas.</div>
-          <button onclick="limpiarRecurrenteFlujoManual('${r.id}')" class="btn btn-o" style="width:100%;font-size:var(--fs-xs);padding:6px">🧹 Quitar de Flujo todo lo de este recurrente</button>
-        </div>` : ''}
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-          <div>
-            <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">MONEDA</div>
-            <select onchange="actualizarRecurrenteCfg('${r.id}','moneda',this.value)" class="fi" style="width:100%;font-size:var(--fs-sm);padding:7px 8px">
-              <option value="ARS" ${(r.moneda||'ARS')==='ARS'?'selected':''}>ARS</option>
-              <option value="USD" ${r.moneda==='USD'?'selected':''}>USD</option>
+    <div class="fl-tx">
+      <button type="button" class="gt-per" style="padding:0" aria-expanded="${abierto}" onclick="toggleRecurrenteDetalle('${r.id}')">
+        <span class="gt-av" style="width:40px;height:40px;font-size:1.05rem;background:linear-gradient(135deg,${c.join(',')})">${r.quien ? r.quien.charAt(0) : '?'}</span>
+        <span class="gt-per-m"><span class="gt-per-n">${seg(r.nombre) || 'Sin nombre'}</span>
+          <span class="gt-per-s" style="white-space:normal">Día ${r.diaDelMes || 1} · ${t ? seg(t.nombre) : 'Flujo'} · ${seg(r.categoria) || 'sin categoría'}</span></span>
+        <span class="gt-per-v iv-v">${gtMontoTxt({ monto: r.monto || 0, moneda: r.moneda })}</span>
+        <span class="gt-per-c" id="rec-toggle-${r.id}">${abierto ? '▼' : '▶'}</span>
+      </button>
+      ${!r.quien ? `<div class="rc-q" id="rec-q-${r.id}" style="display:${abierto ? 'none' : 'flex'}" role="group" aria-label="De quién es">${chips(r)}</div>` : ''}
+      <div id="rec-detalle-${r.id}" class="rc-det" style="display:${abierto ? 'block' : 'none'}">
+        <div class="field"><label>De quién es</label>${chips(r, true)}</div>
+        <div class="field"><label>Nombre</label><input type="text" value="${seg(r.nombre)}" oninput="actualizarRecurrenteCfg('${r.id}','nombre',this.value)" class="fi" placeholder="ej: Seguro Taos"></div>
+        <div class="field"><label>Monto</label>
+          <div class="rc-m">
+            <input type="text" inputmode="decimal" autocomplete="off" value="${r.monto ? Number(r.monto).toLocaleString('es-AR', { maximumFractionDigits: 2 }) : ''}" oninput="actualizarRecurrenteCfg('${r.id}','monto',planMonto(this))" class="fi" placeholder="0">
+            <select onchange="actualizarRecurrenteCfg('${r.id}','moneda',this.value)" class="fi">
+              <option value="ARS" ${!esUsd(r) ? 'selected' : ''}>ARS</option>
+              <option value="USD" ${esUsd(r) ? 'selected' : ''}>USD</option>
             </select>
           </div>
-          <div>
-            <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">MONTO</div>
-            <input type="number" value="${r.monto||''}" oninput="actualizarRecurrenteCfg('${r.id}','monto',this.value)" class="fi" style="width:100%;font-size:var(--fs-sm);padding:7px 8px;text-align:right" placeholder="0">
-          </div>
         </div>
-        <div style="margin-top:8px">
-          <div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:3px">DÍA DEL MES EN QUE SE DEBITA</div>
-          <input type="number" min="1" max="31" value="${r.diaDelMes||1}" oninput="actualizarRecurrenteCfg('${r.id}','diaDelMes',this.value)" class="fi" style="width:70px;font-size:var(--fs-sm);padding:7px 8px;text-align:center">
-        </div>
-        ${r.moneda==='USD' ? `<div id="conv-label-${r.id}" style="font-size:var(--fs-xs);color:var(--muted);margin-top:6px">≈ ${fmt((r.monto||0) * TC)} al TC actual (${fmt(TC)}) — al insertarse, se ajusta al TC vigente ese día.</div>` : ''}
+        <div class="field"><label>Tarjeta</label>
+          <select onchange="actualizarRecurrenteCfg('${r.id}','tarjetaId',this.value)" class="fi">
+            <option value="">Ninguna, va a Flujo</option>
+            ${tarjetasDisponibles.map(x => `<option value="${x.id}" ${r.tarjetaId === x.id ? 'selected' : ''}>${seg(x.nombre)}</option>`).join('')}
+          </select></div>
+        <div class="field"><label>Categoría</label>
+          <select id="cat-sel-${r.id}" onchange="recurrenteCategoriaChange('${r.id}', this)" class="fi">
+            <option value="">— elegí una categoría —</option>
+            ${categoriasDisponibles.map(x => `<option value="${seg(x)}" ${r.categoria === x ? 'selected' : ''}>${seg(x)}</option>`).join('')}
+            <option value="__nueva__">＋ Nueva categoría...</option>
+          </select></div>
+        <div class="field"><label>Día del mes en que se debita</label><input type="number" min="1" max="31" value="${r.diaDelMes || 1}" oninput="actualizarRecurrenteCfg('${r.id}','diaDelMes',this.value)" class="fi" style="width:90px;text-align:center"></div>
+        ${esUsd(r) && !r.tarjetaId ? `<div id="conv-label-${r.id}" class="gt-per-s">≈ ${fmt((r.monto || 0) * TC)} al TC actual (${fmt(TC)})</div>` : ''}
+        ${enFlujo > 0 ? `
+        <div class="pg-aviso">Tiene ${enFlujo} ${enFlujo > 1 ? 'cargas' : 'carga'} en Flujo de cuando no tenía tarjeta. Si ya pagaste esos meses, dejalas.
+          <span><button type="button" onclick="limpiarRecurrenteFlujoManual('${r.id}')">Quitar de Flujo</button></span>
+        </div>` : ''}
         ${htmlHistorialRecurrente(r)}
-        <button onclick="guardarRecurrenteCfg('${r.id}')" class="btn btn-p" style="width:100%;margin-top:12px;font-size:var(--fs-sm);padding:9px">💾 Guardar</button>
+        <div class="rc-fin">
+          <button type="button" onclick="guardarRecurrenteCfg('${r.id}')" class="btn btn-g">Listo</button>
+          <button type="button" onclick="eliminarRecurrenteCfg('${r.id}')" class="btn btn-o" style="color:var(--red)">Borrar</button>
+        </div>
       </div>
     </div>`;
   }).join('');
 }
 
-// Los campos ya se persisten en cada tecla (oninput → actualizarRecurrenteCfg → saveRecurrentes),
-// pero el encabezado colapsado (nombre · categoría · día · monto) se arma en el render y no se
-// refresca solo, así que parecía que no había guardado nada. Este botón re-renderiza la lista,
-// deja el panel abierto y confirma con un toast.
+// Los campos se guardan a medida que se tocan; "Listo" cierra el detalle y refresca la fila
 function guardarRecurrenteCfg(id) {
+  recAbiertos.delete(id);
   renderRecurrentesCfg();
-  const el = document.getElementById('rec-detalle-' + id);
-  const icon = document.getElementById('rec-toggle-' + id);
-  if (el) el.style.display = 'block';
-  if (icon) icon.textContent = '▼';
-  showToast('✓ Débito recurrente guardado');
+  showToast('✓ Guardado');
 }
 
 // Cuenta cuántas entradas de Flujo (en cualquier mes) pertenecen a un recurrente dado
@@ -6427,6 +6467,9 @@ function toggleRecurrenteDetalle(id) {
   const abierto = el.style.display !== 'none';
   el.style.display = abierto ? 'none' : 'block';
   if (icon) icon.textContent = abierto ? '▶' : '▼';
+  if (abierto) recAbiertos.delete(id); else recAbiertos.add(id);
+  const q = document.getElementById('rec-q-' + id);
+  if (q) q.style.display = abierto ? 'flex' : 'none';
 }
 // ── Manejo del select de categoría: permite elegir una existente o crear una nueva al vuelo ──
 async function recurrenteCategoriaChange(id, selectEl) {
@@ -6503,6 +6546,7 @@ function aplicarDebitosRecurrentes(mes) {
             tarjetaId: r.tarjetaId, fecha, tipo: (r.categoria || r.nombre), monto: r.monto, moneda: r.moneda || 'ARS',
             servicio: (r.nombre || '').trim(), // qué es realmente: Netflix, Spotify, Claude…
             cargadoPor: 'Recurrente automático', ts: Date.now(), recurrenteId: r.id,
+            ...(r.quien ? { gastoDe: r.quien } : {}),
           });
           huboCambiosTarjetas = true;
         });
