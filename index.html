@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.7
+  CL-Finanzas v1.9.8
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.7</title>
+<title>CL · Finanzas v1.9.8</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1408,6 +1408,13 @@ button[style*="background: var(--green)"]{
 .ov-tres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .ov-tres span{display:block;font-size:var(--fs-sm);color:var(--muted)}
 .ov-tres b{font-family:var(--fn);font-weight:var(--fnw,400);font-size:calc(1.45rem*var(--fnk,1));white-space:nowrap}
+.gt-hero.ov-iv{background:linear-gradient(135deg,#3b1476,#7c3aed);box-shadow:0 6px 18px rgba(76,29,149,.28);cursor:pointer}
+.ov-iv .gt-barra{margin:14px 0 6px;height:10px}
+.ov-iv-b{display:flex;align-items:center;gap:11px;padding-top:10px}
+.ov-iv-b .gt-per-s{color:#fff;opacity:.85}
+.ov-pl+.ov-pl{border-top:1px solid var(--border)}
+.ov-pl-d{padding:0 0 8px}
+.ov-pl-d>div:last-child{border-bottom:none!important}
 .ov-anio{border:1px solid var(--border2);background:none;color:var(--muted);border-radius:20px;padding:5px 12px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
 .ov-anio.on{background:#0f5e7d;border-color:#0f5e7d;color:#fff}
 .ov-ley{display:flex;gap:16px;font-size:var(--fs-sm);color:var(--muted)}
@@ -1777,14 +1784,9 @@ button[style*="background: var(--green)"]{
   <!-- ── ALERTS BANNER ── -->
   <div id="overview-alerts" style="margin-bottom:14px"></div>
 
-  <!-- ── CONSOLA: una sola consulta con tarjetas + cuentas + inversiones, y acceso a cada tab ── -->
-  <div class="card" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <div class="ct" style="margin-bottom:0">🔎 Consulta rápida</div>
-      <button onclick="toggleConsola()" id="consola-toggle" style="background:none;border:1px solid var(--border2);border-radius:12px;padding:3px 10px;font-size:var(--fs-xs);color:var(--muted);cursor:pointer">ocultar</button>
-    </div>
-    <div id="consola-body" style="margin-top:12px"></div>
-  </div>
+  <!-- ── Inversiones destacadas y, plegado, el detalle de cuentas y tarjetas ── -->
+  <div id="ov-inv"></div>
+  <div class="card" id="consola-body" style="margin-bottom:14px;padding-top:8px;padding-bottom:8px"></div>
 
   <!-- ── 50/30/20 ── -->
   <div id="overview-503020" style="margin-bottom:14px;display:none"></div>
@@ -2969,7 +2971,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.7</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.8</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -12509,8 +12511,8 @@ function render503020() {
 
   cont.innerHTML = `
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:2px">
-        <div class="ct" style="margin-bottom:0">50 / 30 / 20 — ${etiqueta}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+        <div><div class="ct" style="margin-bottom:0">50 / 30 / 20</div><div class="gt-per-s">${etiqueta}</div></div>
         <div style="display:flex;gap:6px">
           <button onclick="set503020Modo('mes')" style="${btnStyle(modo503020 === 'mes')}">Mes</button>
           <button onclick="set503020Modo('acumulado')" style="${btnStyle(modo503020 === 'acumulado')}">Acumulado</button>
@@ -12762,7 +12764,7 @@ function updateOverview() {
 
   // Patrimonio
   const invs = getInv();
-  const totalPat = invs.reduce((s, i) => s + (i.ars||0), 0);
+  const totalPat = invVivas(invs).reduce((s, i) => s + (i.ars||0), 0);
   document.getElementById('ov-pat').textContent = fmtK(totalPat);
 
   // ── Alertas mejoradas ──
@@ -12914,25 +12916,18 @@ function consolaFila(nombre, sub, valor, color, badgeDe) {
   </div>`;
 }
 
-function consolaSeccion(titulo, tab, filasHtml, totalHtml) {
-  return `
-  <div style="margin-bottom:14px">
-    <div onclick="irATab('${tab}')" style="display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding-bottom:4px">
-      <div style="font-family:var(--ft);font-weight:var(--ftw,400);font-size:var(--fs-lg)">${titulo}</div>
-      <div style="font-size:var(--fs-xs);color:var(--blue);flex-shrink:0">ver detalle ›</div>
-    </div>
-    ${filasHtml || `<div style="font-size:var(--fs-xs);color:var(--muted2);padding:6px 0">Sin datos cargados</div>`}
-    ${totalHtml || ''}
-  </div>`;
-}
-
-function consolaTotal(etiqueta, valores) {
-  const vs = valores.filter(Boolean);
-  if (!vs.length) return '';
-  return `
-  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding-top:7px">
-    <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.04em">${etiqueta}</div>
-    <div style="font-family:var(--fh);font-weight:700;font-size:var(--fs-lg);text-align:right">${vs.join('<span style="color:var(--muted2);font-weight:400"> · </span>')}</div>
+// Fila plegable: el total a la vista y el detalle solo si se toca
+const ovAbierto = {};
+function ovPlegar(id) { ovAbierto[id] = !ovAbierto[id]; renderConsola(); }
+function ovPlegable(id, titulo, sub, valor, valorUsd, filas, tab) {
+  const ab = !!ovAbierto[id];
+  return `<div class="ov-pl">
+    <button type="button" class="gt-per" aria-expanded="${ab}" onclick="ovPlegar('${id}')">
+      <span class="gt-per-m"><span class="gt-per-n" style="font-size:var(--fs-lg)">${titulo}</span><span class="gt-per-s">${sub}</span></span>
+      <span class="gt-per-r"><span class="gt-per-v">${valor}</span>${valorUsd ? `<span class="gt-per-s" style="font-weight:700">${valorUsd}</span>` : ''}</span>
+      <span class="gt-per-c">${ab ? '▼' : '▶'}</span>
+    </button>
+    ${ab ? `<div class="ov-pl-d">${filas}<div style="text-align:right;padding-top:8px"><button type="button" class="ct-tr-c" onclick="irATab('${tab}')">Ir a ${titulo}</button></div></div>` : ''}
   </div>`;
 }
 
@@ -12940,11 +12935,13 @@ function consolaTotal(etiqueta, valores) {
 function consolaBloqueTarjetas() {
   const tarjetas = (typeof getTarjetas === 'function') ? getTarjetas() : [];
   const conciliados = DB.get('tarjetas_conciliadas', {});
-  let totalArs = 0, totalUsd = 0;
+  if (!tarjetas.length) return '';
+  let totalArs = 0, totalUsd = 0, sinPeriodo = 0;
   const filas = tarjetas.map(t => {
     let r = null;
     try { r = resumenPeriodoTarjeta(t.id); } catch (e) { r = null; }
     if (!r) {
+      sinPeriodo++;
       const ps = periodosOrdenados(t).filter(p => p.cierre);
       const ult = ps.length ? ps[ps.length - 1].cierre : null;
       const aviso = ult ? 'falta el período nuevo — el último cerró ' + fechaCortaConsola(ult)
@@ -12966,118 +12963,55 @@ function consolaBloqueTarjetas() {
     return consolaFila(t.nombre, sub, montos.length ? montos.join(' · ') : '$0',
                        montos.length ? 'var(--text)' : 'var(--muted2)', t.nombre);
   }).join('');
-  const total = consolaTotal('Pendiente período en curso', [
-    totalArs ? `<span style="color:var(--red)">${fmt(totalArs)}</span>` : '',
-    totalUsd ? `<span style="color:var(--yellow)">${fmtUsd(totalUsd)}</span>` : '',
-  ]);
-  return consolaSeccion('💳 Tarjetas', 'tarjetas', filas, total);
+  const sub = sinPeriodo ? `<span style="color:var(--orange)">${sinPeriodo === 1 ? 'a 1 le falta' : 'a ' + sinPeriodo + ' les falta'} el período nuevo</span>` : 'resumen en curso, sin lo ya pagado';
+  return ovPlegable('tarjetas', 'Tarjetas', sub, fmt(totalArs), totalUsd >= 0.005 ? fmtUsd(totalUsd) : '', filas, 'tarjetas');
 }
 
-// ── Cuentas: saldo de cada una, agrupadas por tipo, cada moneda con su total ──
+// ── Cuentas: de la que más tiene a la que menos, pesos y dólares por separado; las vacías, en un renglón ──
 function consolaBloqueCuentas() {
   const cuentas = getCuentas();
-  const orden = [
-    ['banco', 'Bancos'], ['billetera', 'Billeteras'], ['efectivo', 'Efectivo'],
-    ['fci', 'FCI / Fondos'], ['cripto', 'Cripto'],
-  ];
-  const vistos = {};
-  let html = '';
-  orden.forEach(([tipo, label]) => {
-    const grupo = cuentas.filter(c => c.tipo === tipo);
-    if (!grupo.length) return;
-    grupo.forEach(c => { vistos[c.id] = true; });
-    const gArs = grupo.filter(c => c.moneda === 'ARS').reduce((s, c) => s + (parseFloat(c.saldo) || 0), 0);
-    const gUsd = grupo.filter(c => c.moneda === 'USD').reduce((s, c) => s + (parseFloat(c.saldo) || 0), 0);
-    const sub = [gArs ? fmtSaldo(gArs, 'ARS') : '', gUsd ? fmtUsd(gUsd) : ''].filter(Boolean).join(' · ') || '$0';
-    html += `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px">
-      <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.04em">${label}</div>
-      <div style="font-size:var(--fs-xs);color:var(--muted)">${sub}</div>
-    </div>`;
-    html += grupo.map(c => {
-      const saldo = parseFloat(c.saldo) || 0;
-      const color = saldo > 0 ? 'var(--text)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
-      return consolaFila(c.nombre, c.moneda === 'USD' ? 'dólares' : '', fmtSaldo(saldo, c.moneda), color, c.nombre);
-    }).join('');
-  });
-  // Cuentas con un tipo fuera de la lista: no se pierden, van al final
-  const resto = cuentas.filter(c => !vistos[c.id]);
-  if (resto.length) {
-    html += `<div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:8px">Otras</div>`;
-    html += resto.map(c => {
-      const saldo = parseFloat(c.saldo) || 0;
-      const color = saldo > 0 ? 'var(--text)' : saldo < 0 ? 'var(--red)' : 'var(--muted2)';
-      return consolaFila(c.nombre, c.tipo || '', fmtSaldo(saldo, c.moneda), color, c.nombre);
-    }).join('');
-  }
-  const totArs = cuentas.filter(c => c.moneda === 'ARS').reduce((s, c) => s + (parseFloat(c.saldo) || 0), 0);
-  const totUsd = cuentas.filter(c => c.moneda === 'USD').reduce((s, c) => s + (parseFloat(c.saldo) || 0), 0);
-  const total = consolaTotal('Total en cuentas', [
-    `<span style="color:${totArs >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtSaldo(totArs, 'ARS')}</span>`,
-    totUsd ? `<span style="color:var(--yellow)">${fmtUsd(totUsd)}</span>` : '',
-  ]);
-  return consolaSeccion('◈ Cuentas', 'cuentas', html, total);
+  if (!cuentas.length) return '';
+  const saldo = c => parseFloat(c.saldo) || 0;
+  const con = cuentas.filter(c => Math.abs(saldo(c)) >= 0.5), sin = cuentas.filter(c => Math.abs(saldo(c)) < 0.5);
+  con.sort((a, b) => (a.moneda === 'USD') - (b.moneda === 'USD') || saldo(b) - saldo(a));
+  const tot = usd => cuentas.filter(c => (c.moneda === 'USD') === usd).reduce((s, c) => s + saldo(c), 0);
+  const usd = tot(true);
+  const filas = con.map(c => consolaFila(c.nombre, '', fmtSaldo(saldo(c), c.moneda), saldo(c) < 0 ? 'var(--red)' : 'var(--text)', c.nombre)).join('')
+    + (sin.length ? `<div class="gt-per-s" style="padding-top:9px">Sin saldo: ${sin.map(c => c.nombre).join(', ')}</div>` : '');
+  return ovPlegable('cuentas', 'Cuentas', con.length === 1 ? '1 con saldo' : con.length + ' con saldo', fmtSaldo(tot(false), 'ARS'), Math.abs(usd) >= 0.005 ? fmtUsd(usd) : '', filas, 'cuentas');
 }
 
-// ── Inversiones: portafolio total y por broker, con el rendimiento que sale de los datos ──
-function consolaBloqueInversiones() {
-  const invs = (typeof getInv === 'function') ? getInv() : DB.get('inversiones', []);
-  if (!invs.length) return consolaSeccion('◈ Inversiones', 'inversiones', '', '');
-  const porBroker = {};
-  let totalArs = 0, totalCosto = 0, conCosto = 0;
-  invs.forEach(i => {
-    const ars = parseFloat(i.ars) || 0;
-    const costo = parseFloat(i.costo) || 0;
-    totalArs += ars;
-    if (costo > 0) { totalCosto += costo; conCosto += ars; }
-    const b = i.broker || 'Sin broker';
-    if (!porBroker[b]) porBroker[b] = { ars: 0, n: 0 };
-    porBroker[b].ars += ars;
-    porBroker[b].n += 1;
-  });
-  const filas = Object.entries(porBroker)
-    .sort((a, b) => b[1].ars - a[1].ars)
-    .map(([b, d]) => consolaFila(b, (d.n === 1 ? '1 posición' : d.n + ' posiciones'), fmtK(d.ars), 'var(--purple)'))
-    .join('');
-  const rend = totalCosto > 0 ? (conCosto - totalCosto) / totalCosto : null;
-  const rendHtml = rend == null ? ''
-    : `<span style="color:${rend >= 0 ? 'var(--green)' : 'var(--red)'};font-size:var(--fs-sm)">${fmtp(rend)}</span>`;
-  const total = consolaTotal('Portafolio', [
-    `<span style="color:var(--purple)">${fmtK(totalArs)}</span>`, rendHtml,
-  ]);
-  return consolaSeccion('◈ Inversiones', 'inversiones', filas, total);
-}
-
-// ── Accesos directos a cada tab ──
-function consolaAccesos() {
-  const tabs = [
-    ['cargar', '＋ Cargar'], ['cuentas', '◈ Cuentas'], ['flujo', '⇄ Flujo'],
-    ['presupuesto', '◎ Presupuesto'], ['inversiones', '◈ Inversiones'],
-    ['analisis', '📊 Análisis'], ['tarjetas', '💳 Tarjetas'], ['config', '⚙ Config'],
-  ];
-  return `
-  <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;border-top:1px solid var(--border)">
-    ${tabs.map(([id, label]) => `<button onclick="irATab('${id}')" style="background:var(--s2);border:1px solid var(--border);border-radius:14px;padding:5px 11px;font-size:var(--fs-xs);color:var(--text);font-family:var(--fm);cursor:pointer;white-space:nowrap">${label}</button>`).join('')}
+// ── Inversiones: el portafolio destacado, con el mismo criterio que la pantalla Inversiones ──
+function pintarInvResumen() {
+  const el = document.getElementById('ov-inv');
+  if (!el) return;
+  const vivas = invVivas(getInv()), suma = (l, k) => l.reduce((s, i) => s + (parseFloat(i[k]) || 0), 0);
+  const total = suma(vivas, 'ars');
+  if (!(total > 0)) { el.innerHTML = ''; return; }
+  const con = vivas.filter(i => i.costo > 0 && i.ars > 0), costo = suma(con, 'costo'), res = suma(con, 'ars') - costo;
+  const por = {};
+  vivas.forEach(i => { const b = i.broker || 'Sin especificar'; (por[b] = por[b] || []).push(i); });
+  const brokers = Object.entries(por).map(([b, l]) => ({ b, n: l.length, ars: suma(l, 'ars') })).filter(x => x.ars > 0).sort((a, b) => b.ars - a.ars);
+  const tono = i => ['#fff', '#c4b5fd', '#8b5cf6'][Math.min(i, 2)];
+  const pct = v => { const p = v / total * 100; return p < 1 ? '<1' : Math.round(p); };
+  el.innerHTML = `<div class="gt-hero ov-iv" onclick="irATab('inversiones')">
+    <div style="display:flex;justify-content:space-between;gap:10px"><span class="gt-hero-t">Tus inversiones</span><span class="gt-hero-t">Ver ›</span></div>
+    <div class="gt-hero-n">${fmtK(total)}</div>
+    ${costo > 0 ? `<div style="font-size:var(--fs-sm);font-weight:700;color:${res >= 0 ? '#86efac' : '#fecdd3'}">${res >= 0 ? 'Ganás ' : 'Perdés '}${fmtK(Math.abs(res))} (${pctTxt(res / costo * 100)})</div>` : ''}
+    ${brokers.length > 1 ? `<div class="gt-barra">${brokers.map((x, i) => `<span style="flex:${x.ars / total} 1 0;background:${tono(i)}"></span>`).join('')}</div>` : ''}
+    ${brokers.map(x => `<div class="ov-iv-b">${bancoBadge(x.b, 34)}
+      <span class="gt-per-m"><span class="gt-per-n">${x.b}</span><span class="gt-per-s">${x.n} ${x.n === 1 ? 'posición' : 'posiciones'} · ${pct(x.ars)}%</span></span>
+      <span class="gt-per-v iv-v">${fmtK(x.ars)}</span></div>`).join('')}
   </div>`;
 }
 
-function toggleConsola() {
-  const abierta = localStorage.getItem('cl_consola_abierta') !== '0';
-  localStorage.setItem('cl_consola_abierta', abierta ? '0' : '1');
-  renderConsola();
-}
-
 function renderConsola() {
+  try { pintarInvResumen(); } catch (e) { console.warn('inversiones resumen:', e); }
   const cont = document.getElementById('consola-body');
   if (!cont) return;
-  const toggle = document.getElementById('consola-toggle');
-  const abierta = localStorage.getItem('cl_consola_abierta') !== '0';
-  if (toggle) toggle.textContent = abierta ? 'ocultar' : 'ver';
-  if (!abierta) { cont.innerHTML = ''; cont.style.display = 'none'; return; }
-  cont.style.display = 'block';
   const armar = fn => { try { return fn(); } catch (e) { console.warn('consola:', e); return ''; } };
-  cont.innerHTML = armar(consolaBloqueTarjetas)
-                 + armar(consolaBloqueCuentas)
-                 + armar(consolaBloqueInversiones);
+  cont.innerHTML = armar(consolaBloqueCuentas) + armar(consolaBloqueTarjetas);
+  cont.style.display = cont.innerHTML ? '' : 'none';
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -15753,12 +15687,14 @@ function reintentarCotizaciones() {
 
 // Posición cerrada: se vendió toda, aunque hayan quedado importes viejos en el dato
 const invCerrada = i => (i.tipo === 'CEDEAR' || i.tipo === 'Cripto') && !(i.cantidad > 0);
+// Las posiciones que tenés hoy. Lo usan Inversiones y el Resumen, así cuentan y suman lo mismo
+const invVivas = invs => invs.filter(i => !invCerrada(i) && ((i.ars || 0) > 0 || (i.costo || 0) > 0));
 const pctTxt = p => (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1).replace('.', ',') + '%';
 const plataSg = v => (v >= 0 ? '+' : '−') + fmt(v);
 
 function pintarHeroInv(invs) {
   const poner = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
-  const vivas = invs.filter(i => !invCerrada(i)), suma = (l, k) => l.reduce((s, i) => s + (parseFloat(i[k]) || 0), 0);
+  const vivas = invVivas(invs), suma = (l, k) => l.reduce((s, i) => s + (parseFloat(i[k]) || 0), 0);
   const total = suma(vivas, 'ars');
   poner('inv-total-kpi', fmtK(total));
   poner('inv-usd-kpi', TC > 0 && total > 0 ? '≈ U$S ' + Math.round(total / TC).toLocaleString('es-AR') : '');
@@ -15817,7 +15753,7 @@ async function renderInvList() {
     if (cfgTc) cfgTc.value = TC;
   }
 
-  const total = invs.reduce((s, i) => s + (i.ars||0), 0);
+  const total = invVivas(invs).reduce((s, i) => s + (i.ars||0), 0);
   pintarHeroInv(invs);
   // Nota: ov-pat (card Inversiones en Overview) se actualiza solo desde updateOverview()
   // con fmtK para mantener consistencia de formato abreviado en esa pantalla.
@@ -15854,10 +15790,7 @@ async function renderInvList() {
   // Agrupar el portafolio por broker (colapsable) → ticker (consolida posiciones repetidas, ej. MELI x2)
   // Las CEDEAR/Cripto en cantidad 0 (posición cerrada por una venta total) no se listan más —
   // aunque hayan quedado con costo/ars viejos dando vueltas en el dato, ya no son una tenencia real.
-  const posicionesValidas = invs.filter(inv => {
-    if (invCerrada(inv)) return false;
-    return (inv.ars || 0) > 0 || (inv.costo || 0) > 0;
-  });
+  const posicionesValidas = invVivas(invs);
   const porBrokerPortafolio = {};
   posicionesValidas.forEach(inv => {
     const b = inv.broker || 'Sin especificar';
