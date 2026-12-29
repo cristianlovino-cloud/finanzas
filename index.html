@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.6
+  CL-Finanzas v1.9.7
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.6</title>
+<title>CL · Finanzas v1.9.7</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2969,7 +2969,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.6</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.7</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4575,11 +4575,17 @@ function txTotals(mes) {
   return { totals, total };
 }
 
+// Lo invertido en el mes: lo cargado de verdad y, si no hay nada cargado, lo previsto en el plan
+function inversionDelMes(mes, pt) {
+  return txInversionesReales(mes) || pt.inv;
+}
+
 // Suma de inversiones REALES (tx tipo='inversion') cargadas para un mes puntual
 function txInversionesReales(mes) {
   return getTxs(mes)
     .filter(tx => tx.tipo === 'inversion')
-    .reduce((s, tx) => s + (parseFloat(tx.monto) || 0), 0);
+    // Los pesos van en miles; una inversión en dólares se pasa a miles de pesos al cambio de la app
+    .reduce((s, tx) => s + (parseFloat(tx.monto) || 0) * (tx.moneda === 'USD' ? TC / 1000 : 1), 0);
 }
 
 // El pago de una tarjeta sale de la cuenta un mes DESPUÉS del cierre del resumen
@@ -4889,7 +4895,8 @@ function renderFlujo() {
       <div class="fl-dos">
         <div><span>Ingresos previstos</span><b>${fmt(ingMostrado)}</b></div>
         <div><span>Neto libre</span><b style="color:${neto < 0 ? '#fda4af' : '#86efac'}">${sg(neto)}</b></div>
-      </div>`;
+      </div>
+      ${txInversionesReales(mes) > 0 ? `<div style="display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:var(--fs-sm)"><span>Invertiste (no cuenta como gasto)</span><b>${fmt(txInversionesReales(mes))}</b></div>` : ''}`;
   }
 
   // Barras presupuestado vs real
@@ -12481,7 +12488,7 @@ function render503020() {
     const { totals: realTotals } = txTotals(mes);
     realFijos += plan.fijos.reduce((s, r) => s + (realTotals[r.l] || 0), 0);
     realVars  += plan.vars.reduce((s, r)  => s + (realTotals[r.l] || 0), 0);
-    realInv   += pt.inv; // igual criterio que en Flujo: inversiones se toma planificado = real
+    realInv   += inversionDelMes(mes, pt); // lo que invertiste; si no cargaste nada, lo previsto
 
     const txsMes = getTxs(mes) || [];
     const ingresoRealMes = txsMes.filter(t => t.tipo === 'ingreso').reduce((s, t) => s + (parseFloat(t.monto) || 0), 0);
@@ -12512,20 +12519,20 @@ function render503020() {
       ${items.map(it => {
         const target   = ingresoTotal * it.pct / 100;
         const pctReal  = ingresoTotal > 0 ? (it.real / ingresoTotal * 100) : 0;
-        const excedido = pctReal > it.pct + 1; // pequeño margen para no marcar en rojo por redondeo
+        const excedido = it.label !== 'Ahorro' && pctReal > it.pct + 1; // ahorrar de más no es pasarse; // pequeño margen para no marcar en rojo por redondeo
         const barPct   = target > 0 ? Math.min(100, (it.real / target) * 100) : 0;
         return `
         <div style="margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
             <span style="font-size:var(--fs-sm);font-weight:600">${it.label} <span style="color:var(--muted);font-weight:400">(${it.sub} · meta ${it.pct}%)</span></span>
-            <span style="font-size:var(--fs-sm);color:${excedido ? 'var(--red)' : 'var(--muted2)'}">${fmtK(it.real)} · ${pctReal.toFixed(0)}%</span>
+            <span style="font-size:var(--fs-sm);color:${excedido ? 'var(--red)' : 'var(--muted2)'}">${fmt(it.real)} · ${pctReal.toFixed(0)}%</span>
           </div>
           <div style="height:8px;background:var(--s2);border-radius:4px;overflow:hidden">
             <div style="height:100%;width:${barPct}%;background:${excedido ? 'var(--red)' : it.color};border-radius:4px"></div>
           </div>
         </div>`;
       }).join('')}
-      <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">Sobre ingreso total ${modo503020 === 'acumulado' ? 'del período' : 'del mes'}: ${fmtK(ingresoTotal)}${!huboIngresoReal ? ' (planificado, todavía sin ingresos cargados)' : ''}</div>
+      <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">Sobre ingreso total ${modo503020 === 'acumulado' ? 'del período' : 'del mes'}: ${fmt(ingresoTotal)}${!huboIngresoReal ? ' (planificado, todavía sin ingresos cargados)' : ''}</div>
     </div>`;
 }
 
@@ -13971,7 +13978,7 @@ function buildInflIndex(inflMap, mesKeys) {
 let _tasaDepoCache = null;
 
 async function fetchTasaDepositos30Dias() {
-  const CACHE_KEY = 'bcra_tasa_depo30_v1';
+  const CACHE_KEY = 'bcra_tasa_depo30_v2';
   const CACHE_TTL = 24 * 60 * 60 * 1000;
 
   try {
@@ -13986,10 +13993,12 @@ async function fetchTasaDepositos30Dias() {
     const res = await fetch('https://api.argentinadatos.com/v1/finanzas/tasas/depositos30Dias', { cache: 'no-cache' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const raw = await res.json();
-    // raw: [{fecha:"2026-06-10", valor: 35.2}, ...] valor = TNA % — tomamos el más reciente
+    // raw: [{fecha:"2026-12-24", valor: 0.2193}, ...] valor = TNA; hoy viene como fracción (0.2193 = 21,93%)
     if (!Array.isArray(raw) || raw.length === 0) throw new Error('respuesta vacía');
     const ultimo = raw[raw.length - 1];
-    const tna = parseFloat(ultimo.valor) / 100;
+    const v = parseFloat(ultimo.valor);
+    if (!(v > 0)) throw new Error('tasa inválida');
+    const tna = v > 3 ? v / 100 : v; // por si vuelven a mandarla en porcentaje
     const data = { tna, fecha: ultimo.fecha };
     localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
     _tasaDepoCache = data;
