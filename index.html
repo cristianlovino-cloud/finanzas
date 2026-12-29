@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.5
+  CL-Finanzas v1.9.6
+  Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
+  todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
+  avisa si hay renglones del Excel que no pudo leer.
+  --- v1.9.5 ---
   Flujo: cada categoría se abre con sus gastos (fecha, detalle y monto), y se suman los ingresos por
   concepto, previsto y cobrado, también con su detalle.
   --- v1.9.4 ---
@@ -185,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.5</title>
+<title>CL · Finanzas v1.9.6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2965,7 +2969,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.5</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.6</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -10728,10 +10732,9 @@ function concilParsearFilas(sheet) {
   if (idxCab === -1) return { movs: [], meta: {} };
 
   const cab = (filas[idxCab] || []).map(c => String(c || '').toLowerCase().trim());
-  const cFecha = cab.findIndex(c => c === 'fecha');
-  const cDesc  = cab.findIndex(c => c.includes('descrip'));
-  const cArs   = cab.findIndex(c => c.includes('$'));
-  const cUsd   = cab.findIndex(c => c.includes('usd') || c.includes('u$s'));
+  const columnas = c => [c.findIndex(x => x === 'fecha'), c.findIndex(x => x.includes('descrip')),
+    c.findIndex(x => x.includes('$') && !x.includes('u$s')), c.findIndex(x => x.includes('usd') || x.includes('u$s'))];
+  let [cFecha, cDesc, cArs, cUsd] = columnas(cab);
 
   // Fechas de cierre del encabezado: sirven para avisar si el archivo no corresponde
   // al período que se está conciliando.
@@ -10760,8 +10763,17 @@ function concilParsearFilas(sheet) {
   for (let i = idxCab + 1; i < filas.length; i++) {
     const f = filas[i] || [];
     const fRaw = String(f[cFecha] || '').trim();
-    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(fRaw);
-    if (!m) continue;
+    // Una segunda tabla (pendientes, otra tarjeta) puede traer las columnas en otro orden
+    const otra = f.map(c => String(c || '').toLowerCase().trim());
+    if (otra.includes('fecha') && otra.some(c => c.includes('descrip'))) { [cFecha, cDesc, cArs, cUsd] = columnas(otra); continue; }
+    const m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/.exec(fRaw);
+    if (!m) {
+      // Tiene comercio e importe pero no una fecha legible: se avisa en vez de perderlo callado
+      const d = String(f[cDesc] || '').trim();
+      if (d && !/total|saldo|subtotal/i.test(d) && (num(f[cArs]) || num(f[cUsd]))) (meta.noLeidos = meta.noLeidos || []).push(d);
+      continue;
+    }
+    m[1] = m[1].padStart(2, '0'); m[2] = m[2].padStart(2, '0');
     const ars = cArs >= 0 ? num(f[cArs]) : 0;
     const usd = cUsd >= 0 ? num(f[cUsd]) : 0;
     if (ars === 0 && usd === 0) continue;
@@ -11466,6 +11478,25 @@ function concilCruzar(movs, meta, cierreManual) {
   const hayCargos = banco.some(b => b.cargo);
   const esCargoApp = g => hayCargos && /impuesto|sellos|percep|\brg\b|iva|cargo|interes/i.test(`${g.tipo || ''} ${g.nota || ''}`);
 
+  // Pase 0 — mismo comercio y mismo importe. Va primero: emparejando solo por importe, un gasto
+  // cualquiera de $43 se quedaba con el "JUMBO" del banco y el Jumbo de la app figuraba de más.
+  const comercioApp = g => (g.servicio || g.nota || '').trim() || String(g.tipo || '').replace(/\(\s*cuota[^)]*\)/i, '').trim();
+  const pares0 = [];
+  app.forEach(a => {
+    if (a.usado || a.cuota || a.m < 0) return;
+    const nom = comercioApp(a.g);
+    if (!nom) return;
+    banco.forEach(b => {
+      if (b.usado || b.cuota || !!b.cargo !== esCargoApp(a.g)) return;
+      const dif = Math.abs(montoBanco(b, a.esUsd) - a.m), dd = dias(b.fecha, a.g.fecha);
+      if (dif <= 1 && dd <= 10 && concilParecido(b.desc, nom)) pares0.push({ a, b, o: dd + dif });
+    });
+  });
+  pares0.sort((x, y) => x.o - y.o).forEach(({ a, b }) => {
+    if (a.usado || b.usado) return;
+    a.usado = b.usado = true; coinciden.push({ a, b });
+  });
+
   // Pase 1 — consumos sueltos: mismo importe y fecha cercana
   app.forEach(a => {
     if (a.usado || a.cuota || a.m < 0) return;
@@ -11667,6 +11698,15 @@ function concilCruzar(movs, meta, cierreManual) {
 
   const faltan = banco.filter(b => !b.usado);
   const sobran = app.filter(a => !a.usado);
+  // Para cada gasto que sobra: ¿el banco trae ese comercio, pero ya emparejado con otro gasto?
+  const emparejados = [...coinciden, ...montoDistinto, ...enSuResumen];
+  sobran.forEach(a => {
+    const nom = comercioApp(a.g);
+    if (a.cuota || a.m < 0 || !nom) return;
+    const p = emparejados.find(p => !p.b.cuota && Math.abs(montoBanco(p.b, a.esUsd) - a.m) <= 1.5 && 
+      (concilParecido(p.b.desc, nom) || (!(a.g.servicio || a.g.nota) && dias(p.a.g.fecha, a.g.fecha) <= 3)));
+    if (p) a.repe = { b: p.b, g: p.a.g, otroResumen: enSuResumen.includes(p) };
+  });
 
   const totalBancoArs = banco.reduce((s, b) => s + b.k, 0) + bonif.totalBancoArs
     - enSuResumen.reduce((s, y) => s + y.b.k, 0); // lo que ya está en otro resumen no es diferencia de este
@@ -11717,6 +11757,29 @@ function concilRenderResultado() {
     avisoPeriodo += `<div style="font-size:var(--fs-xs);color:var(--muted);margin-bottom:10px">${detalle}</div>`;
   }
 
+  // En el resumen en curso el banco va sumando cuotas y débitos con los días: que falten es normal.
+  // En uno cerrado, no: ahí todo lo que no aparece hay que revisarlo.
+  const abierto = d.actual.cierre >= hoyC;
+  const esPorVenir = a => abierto && !a.repe && (a.cuota || a.g.recurrenteId);
+  const porVenir = d.sobran.filter(esPorVenir), revisar = d.sobran.filter(a => !esPorVenir(a));
+  const sumaSobra = l => l.reduce((t, a) => t + (a.esUsd ? 0 : a.m), 0);
+  const cuando = g => (g.fechaCompra || g.fecha).split('-').reverse().slice(0, 2).join('/');
+  const filaSobra = (a, boton) => `<div style="display:flex;align-items:center;gap:8px">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${gtTitulo(a.g)}</div>
+        <div style="font-size:var(--fs-xs);color:var(--muted)">${[cuando(a.g), gtSecundario(a.g), a.g.gastoDe || a.g.cargadoPor].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${gtMontoTxt(a.g)}</div>${boton}</div>`;
+  const motivoSobra = a => {
+    let t = '';
+    if (a.repe) {
+      const g = a.repe.g;
+      t = `El banco trae <b>${a.repe.b.desc}</b> del ${a.repe.b.fecha.split('-').reverse().slice(0, 2).join('/')}, y ya coincide con <b>${gtTitulo(g)}</b> de ${gtMontoTxt(g)} (${cuando(g)}, ${g.gastoDe || g.cargadoPor || 'sin nombre'})${a.repe.otroResumen ? ', que está en el resumen anterior' : ''}. Puede estar cargado dos veces.`;
+    } else if (a.cuota) t = 'Es una cuota: si no corresponde, corregila desde la compra, en el listado de la tarjeta.';
+    else if (abierto && (new Date(hoyC) - new Date(a.g.fecha)) / 86400000 <= 4) t = 'Es reciente: el banco puede tardar unos días en mostrarla.';
+    return t ? `<div class="gt-per-s" style="white-space:normal;margin-top:5px${a.repe ? ';color:var(--text)' : ''}">${t}</div>` : '';
+  };
+
   const bloque = (titulo, color, items, render) => items.length === 0 ? '' : `
     <div style="margin-top:12px">
       <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:${color};margin-bottom:6px">${titulo} (${items.length})</div>
@@ -11744,6 +11807,8 @@ function concilRenderResultado() {
       ? `${d.meta.saldo < 0 ? 'Te quedó saldo a favor' : 'Saldo a pagar del resumen'}: <b>${fmt(d.meta.saldo / 1000)}${d.meta.saldoUsd > 0 ? ' · ' + gtMontoTxt({ monto: d.meta.saldoUsd, moneda: 'USD' }) : ''}</b>.`
       : `Pagos en el archivo que no cuento: <b>${fmt(d.pagosArchivo)}</b>.`}</div>` : ''}
 
+    ${porVenir.length && Math.abs(gap) >= 0.5 ? `<div class="gt-per-s" style="white-space:normal;margin-top:8px">De la diferencia, <b style="color:var(--text)">${fmt(sumaSobra(porVenir))}</b> todavía no los cobró el banco${(r => Math.abs(r) >= 1.5 ? ` y <b style="color:var(--text)">${fmt(r)}</b> son para revisar` : ' (el resto son redondeos)')(gap + sumaSobra(porVenir))}.</div>` : ''}
+    ${d.meta && d.meta.noLeidos ? caja('251,191,36', 'var(--text)', `<b>No pude leer ${d.meta.noLeidos.length} ${d.meta.noLeidos.length > 1 ? 'renglones' : 'renglón'} del archivo</b>: ${d.meta.noLeidos.slice(0, 5).join(', ')}${d.meta.noLeidos.length > 5 ? '…' : ''}. Pasame el archivo y lo ajusto.`) : ''}
     ${d.coinciden.length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:10px">✓ ${d.coinciden.length} movimientos coinciden</div>` : ''}
     ${(d.enSuResumen || []).length ? `<div style="font-size:var(--fs-xs);color:var(--green);margin-top:4px">✓ ${d.enSuResumen.length} del archivo son del resumen anterior y ya están cargados ahí (${d.enSuResumen.map(y => y.a.g.servicio || y.a.g.nota || y.a.g.tipo).slice(0, 4).join(', ')}${d.enSuResumen.length > 4 ? '…' : ''})</div>` : ''}
 
@@ -11811,18 +11876,18 @@ function concilRenderResultado() {
         Movela desde el listado de la tarjeta.
       </div>`)}
 
-    ${bloque('❓ En la app, no en el banco', 'var(--muted)', d.sobran, (a) => `
-      <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">
-        <div style="flex:1;min-width:0">
-          <div style="font-size:var(--fs-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${gtTitulo(a.g)}</div>
-          <div style="font-size:var(--fs-xs);color:var(--muted)">${[(a.g.fechaCompra || a.g.fecha).split('-').reverse().slice(0, 2).join('/'), gtSecundario(a.g), a.g.gastoDe || a.g.cargadoPor].filter(Boolean).join(' · ')}</div>
-        </div>
-        <div style="font-family:var(--fm);font-size:var(--fs-sm);flex-shrink:0">${gtMontoTxt(a.g)}</div>
-        ${a.cuota ? '' : `<button onclick="concilQuitar('${a.g.id}')" style="background:none;border:1px solid var(--border2);color:var(--red);border-radius:8px;padding:5px 9px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Quitar</button>`}
+    ${bloque('Para revisar: están en la app y no en el banco', 'var(--orange)', revisar, (a) => `
+      <div style="padding:9px 0;border-bottom:1px solid var(--border)">
+        ${filaSobra(a, a.cuota ? '' : `<button onclick="concilQuitar('${a.g.id}')" style="background:none;border:1px solid var(--border2);color:var(--red);border-radius:8px;padding:7px 10px;font-size:var(--fs-xs);font-weight:700;cursor:pointer;flex-shrink:0">Quitar</button>`)}
+        ${motivoSobra(a)}
       </div>`)}
 
-    ${d.faltan.length === 0 && d.montoDistinto.length === 0 && d.sobran.length === 0 && d.desfasadas.length === 0 && !(d.bonif && (d.bonif.faltan.length || d.bonif.signoMal.length))
-      ? '<div style="margin-top:12px;color:var(--green);font-size:var(--fs-sm)">✓ Todo cuadra con el resumen del banco.</div>' : ''}
+    ${porVenir.length ? `<details class="fl-sin" style="margin-top:14px"><summary>El banco todavía no las cobró: ${porVenir.length}, ${fmt(sumaSobra(porVenir))}</summary>
+      <div class="gt-per-s" style="white-space:normal;margin:4px 0">Son cuotas y débitos automáticos de este resumen, que cierra el ${dma(d.actual.cierre)}. Van a ir apareciendo; no hay que hacer nada.</div>
+      ${porVenir.map(a => `<div style="padding:7px 0;border-bottom:1px solid var(--border)">${filaSobra(a, '')}</div>`).join('')}</details>` : ''}
+
+    ${d.faltan.length === 0 && d.montoDistinto.length === 0 && revisar.length === 0 && d.desfasadas.length === 0 && !(d.bonif && (d.bonif.faltan.length || d.bonif.signoMal.length))
+      ? '<div style="margin-top:12px;color:var(--green);font-size:var(--fs-sm)">✓ ' + (porVenir.length ? 'Todo lo que el banco cobró hasta hoy está bien cargado.' : 'Todo cuadra con el resumen del banco.') + '</div>' : ''}
   `;
 }
 
