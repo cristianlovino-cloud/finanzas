@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.0
+  CL-Finanzas v1.10.1
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.0</title>
+<title>CL · Finanzas v1.10.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2976,7 +2976,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.0</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.1</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4580,11 +4580,6 @@ function txTotals(mes) {
   });
   const total = Object.values(totals).reduce((s, v) => s + v, 0);
   return { totals, total };
-}
-
-// Lo invertido en el mes: lo cargado de verdad y, si no hay nada cargado, lo previsto en el plan
-function inversionDelMes(mes, pt) {
-  return txInversionesReales(mes) || pt.inv;
 }
 
 // Lo que entró en el mes: lo cobrado de verdad. Si no hay nada cargado, o hay solo una parte chica
@@ -12513,28 +12508,38 @@ function render503020() {
 
   if (mesesAContar.length === 0) { cont.style.display = 'none'; return; }
 
-  let realFijos = 0, realVars = 0, realInv = 0, ingresoTotal = 0, huboIngresoReal = false;
+  // Todo el ingreso repartido en partes que suman 100%: fijos, variables, lo que no está en el
+  // presupuesto y lo que quedó. "Ahorro" es lo mismo que el Neto de "El año".
+  let fijos = 0, vars = 0, gasto = 0, ingresoTotal = 0, invertido = 0, huboIngresoReal = false;
+  const fuera = {}, sinCargar = [];
   mesesAContar.forEach(mes => {
-    const plan = getPlan(mes);
-    const pt = planTotals(plan);
-    const { totals: realTotals } = txTotals(mes);
-    realFijos += plan.fijos.reduce((s, r) => s + (realTotals[r.l] || 0), 0);
-    realVars  += plan.vars.reduce((s, r)  => s + (realTotals[r.l] || 0), 0);
-    realInv   += inversionDelMes(mes, pt); // lo que invertiste; si no cargaste nada, lo previsto
-
-    const im = ingresoDelMes(mes, pt);
-    ingresoTotal += im.ing;
-    if (!im.previsto) huboIngresoReal = true;
+    const n = numerosDelMes(mes);
+    if (!n) return;
+    const plan = getPlan(mes), pt = planTotals(plan), { totals } = txTotals(mes);
+    ingresoTotal += n.ing; gasto += n.gas; invertido += n.inv;
+    if (!n.previsto) huboIngresoReal = true;
+    if (!n.inv && pt.inv > 0) sinCargar.push({ mes, v: pt.inv });
+    if (!getTxs(mes).length && n.previsto) { fijos += pt.fijos; vars += pt.vars_; return; } // mes con plan y sin movimientos
+    const deFijos = new Set(plan.fijos.map(r => r.l)), deVars = new Set(plan.vars.map(r => r.l));
+    Object.entries(totals).forEach(([c, v]) => {
+      if (deFijos.has(c)) fijos += v; else if (deVars.has(c)) vars += v; else fuera[c] = (fuera[c] || 0) + v;
+    });
   });
 
   if (ingresoTotal <= 0) { cont.style.display = 'none'; return; }
   cont.style.display = 'block';
 
+  const resto = gasto - fijos - vars, ahorro = ingresoTotal - gasto;
+  const nomFuera = Object.entries(fuera).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]).join(', ');
   const items = [
-    { label: 'Necesidades', sub: 'Gastos fijos', pct: 50, real: realFijos, color: P.blue   },
-    { label: 'Deseos',      sub: 'Variables',     pct: 30, real: realVars,  color: P.orange },
-    { label: 'Ahorro',      sub: 'Inversiones',   pct: 20, real: realInv,   color: P.purple },
+    { label: 'Necesidades', sub: 'Gastos fijos · meta 50%', pct: 50, real: fijos, color: P.blue },
+    { label: 'Deseos', sub: 'Variables · meta 30%', pct: 30, real: vars, color: P.orange },
+    ...(Math.abs(resto) >= 1 ? [{ label: 'Otros gastos', sub: 'fuera del presupuesto', pct: 0, real: resto, color: '#94a3b8', nota: nomFuera ? 'Sobre todo ' + nomFuera : '' }] : []),
+    { label: 'Ahorro', sub: 'lo que quedó · meta 20%', pct: 20, real: ahorro, color: P.purple },
   ];
+  const dif = invertido - ahorro;
+  const lineaInv = `De eso mandaste a invertir ${fmt(invertido)}${invertido > 0 && Math.abs(dif) >= 1 ? (dif > 0 ? `: ${fmt(dif)} más de lo que ahorraste` : `, y ${fmt(dif)} no figuran invertidos`) : ''}.`;
+  const lineaSin = sinCargar.length ? `Previsto en el presupuesto pero sin cargar en Flujo: ${sinCargar.map(x => mesLabel(x.mes).split(' ')[0] + ' ' + fmt(x.v)).join(', ')}.` : '';
 
   const btnStyle = (activo) => `padding:4px 12px;border-radius:16px;border:1px solid ${activo ? 'var(--green)' : 'var(--border)'};background:${activo ? 'rgba(34,211,160,.1)' : 'var(--s2)'};color:${activo ? 'var(--green)' : 'var(--muted)'};font-family:var(--fm);font-size:var(--fs-xs);cursor:pointer`;
 
@@ -12550,19 +12555,21 @@ function render503020() {
       ${items.map(it => {
         const target   = ingresoTotal * it.pct / 100;
         const pctReal  = ingresoTotal > 0 ? (it.real / ingresoTotal * 100) : 0;
-        const excedido = it.label !== 'Ahorro' && pctReal > it.pct + 1; // ahorrar de más no es pasarse; // pequeño margen para no marcar en rojo por redondeo
-        const barPct   = target > 0 ? Math.min(100, (it.real / target) * 100) : 0;
+        const excedido = it.label === 'Ahorro' ? it.real < 0 : it.pct > 0 && pctReal > it.pct + 1; // ahorrar de más no es pasarse; // pequeño margen para no marcar en rojo por redondeo
+        const barPct   = Math.max(0, Math.min(100, target > 0 ? (it.real / target) * 100 : pctReal));
         return `
         <div style="margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
-            <span style="font-size:var(--fs-sm);font-weight:600">${it.label} <span style="color:var(--muted);font-weight:400">(${it.sub} · meta ${it.pct}%)</span></span>
-            <span style="font-size:var(--fs-sm);color:${excedido ? 'var(--red)' : 'var(--muted2)'}">${fmt(it.real)} · ${pctReal.toFixed(0)}%</span>
+            <span style="font-size:var(--fs-sm);font-weight:600">${it.label} <span style="color:var(--muted);font-weight:400">(${it.sub})</span></span>
+            <span style="font-size:var(--fs-sm);color:${excedido ? 'var(--red)' : 'var(--muted2)'}">${it.real < 0 ? '−' : ''}${fmt(it.real)} · ${pctReal.toFixed(0)}%</span>
           </div>
           <div style="height:8px;background:var(--s2);border-radius:4px;overflow:hidden">
             <div style="height:100%;width:${barPct}%;background:${excedido ? 'var(--red)' : it.color};border-radius:4px"></div>
           </div>
+          ${it.nota ? `<div class="gt-per-s" style="margin-top:4px">${it.nota}</div>` : ''}
         </div>`;
       }).join('')}
+      <div class="gt-per-s" style="margin:-4px 0 10px">${lineaInv}${lineaSin ? `<br><span style="color:var(--orange)">${lineaSin}</span>` : ''}</div>
       <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">Sobre ingreso total ${modo503020 === 'acumulado' ? 'del período' : 'del mes'}: ${fmt(ingresoTotal)}${!huboIngresoReal ? ' (planificado, todavía sin ingresos cargados)' : ''}</div>
     </div>`;
 }
