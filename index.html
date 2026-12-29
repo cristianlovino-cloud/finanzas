@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.9
+  CL-Finanzas v1.10.0
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.9</title>
+<title>CL · Finanzas v1.10.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1419,6 +1419,7 @@ button[style*="background: var(--green)"]{
 .ev-f b{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ev-f .gt-cat-b{grid-column:auto}
 #page-overview .ev-f .ev-corte{background-image:linear-gradient(110deg,transparent 0 82%,var(--s1) 82% 84%,transparent 84% 87%,var(--s1) 87% 89%,transparent 89%)}
+.ev-ver{background:none;border:none;padding:8px 0 2px;color:var(--blue);font-family:var(--fm);font-size:var(--fs-sm);font-weight:700;cursor:pointer}
 .ov-anio{border:1px solid var(--border2);background:none;color:var(--muted);border-radius:20px;padding:5px 12px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
 .ov-anio.on{background:#0f5e7d;border-color:#0f5e7d;color:#fff}
 .ov-ley{display:flex;gap:16px;font-size:var(--fs-sm);color:var(--muted)}
@@ -2975,7 +2976,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.9</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.0</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4891,9 +4892,9 @@ function renderFlujo() {
     }
   }
 
-  const neto  = (usingHist ? (histIng || pt.ing) : pt.ing) - realTotal - pt.inv;
+  const im = usingHist ? { ing: histIng || pt.ing, previsto: false } : ingresoDelMes(mes, pt);
+  const neto  = im.ing - realTotal; // misma cuenta que el Resumen: invertir no es gastar
   const dif   = realTotal - pt.gastos;
-  const ingMostrado = usingHist ? (histIng || pt.ing) : pt.ing;
 
   // ── Banner aviso si usando HIST ──
   const flujoHeader = document.querySelector('#page-flujo > div:first-child');
@@ -4924,8 +4925,8 @@ function renderFlujo() {
           <b>${pasado ? 'Te pasaste ' : 'Te quedan '}${fmt(dif)}</b>
         </div>` : '<div class="gt-hero-t">Sin presupuesto cargado este mes</div>'}
       <div class="fl-dos">
-        <div><span>Ingresos previstos</span><b>${fmt(ingMostrado)}</b></div>
-        <div><span>Neto libre</span><b style="color:${neto < 0 ? '#fda4af' : '#86efac'}">${sg(neto)}</b></div>
+        <div><span>${im.previsto ? 'Ingresos previstos' : 'Entró'}</span><b>${fmt(im.ing)}</b></div>
+        <div><span>Ahorro</span><b style="color:${neto < 0 ? '#fda4af' : '#86efac'}">${sg(neto)}</b></div>
       </div>
       ${txInversionesReales(mes) > 0 ? `<div style="display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:var(--fs-sm)"><span>Invertiste (no cuenta como gasto)</span><b>${fmt(txInversionesReales(mes))}</b></div>` : ''}`;
   }
@@ -12786,9 +12787,9 @@ function updateOverview() {
   }
 
   // Regla 3: neto del mes proyectado negativo
-  const netoMesProyectado = curPt.ing - curRealTotal - curPt.inv;
-  if (curPt.ing > 0 && netoMesProyectado < 0) {
-    alerts.push({type:'danger', msg:`Neto proyectado negativo este mes: ${fmt(netoMesProyectado)}`});
+  const ingMesAlerta = ingresoDelMes(curMesKey, curPt).ing, netoMesProyectado = ingMesAlerta - curRealTotal;
+  if (ingMesAlerta > 0 && netoMesProyectado < 0) {
+    alerts.push({type:'danger', msg:`Este mes gastaste ${fmt(netoMesProyectado)} más de lo que entró`});
   }
 
   // Regla 4: resumen anual positivo/negativo
@@ -14253,6 +14254,66 @@ function setMesAMesYear(yr) {
   buildMesAMesChart(yr);
 }
 
+// ── A dónde fue lo que ahorraste ──
+// Cruza, para un mes, lo ahorrado con lo que mandaste a invertir (Flujo) y con las compras y
+// ventas cargadas en Inversiones. SOLO LEE. Todo en miles; Inversiones guarda pesos enteros.
+function destinoDelAhorro(mes) {
+  const n = numerosDelMes(mes);
+  if (!n) return null;
+  const txs = getTxs(mes), num = v => parseFloat(v) || 0;
+  const enPesos = t => num(t.monto) * (t.moneda === 'USD' ? TC / 1000 : 1);
+  const envios = txs.filter(t => t.tipo === 'inversion').map(t => ({ t, monto: enPesos(t) }));
+  const ventasIng = txs.filter(t => t.tipo === 'ingreso' && (normalizeCat(t.cat || '') === 'Venta activos' || /rescate/i.test(t.desc || ''))).reduce((s, t) => s + num(t.monto), 0);
+  const ops = DB.get('inv_movimientos', []).filter(m => {
+    const p = String(m.fecha || '').split('/');
+    return p.length === 3 && p[2] + '-' + p[1].padStart(2, '0') === mes;
+  });
+  const clave = x => bancoDe(x).key;
+  const brokers = [...new Set([...getInv().map(i => i.broker), ...ops.map(m => m.broker)].filter(Boolean))];
+  const grupos = {};
+  const grupo = b => grupos[b] = grupos[b] || { broker: b, envio: 0, compras: 0, ventas: 0 };
+  envios.forEach(e => {
+    const b = brokers.find(b => [e.t.desc, e.t.notas, e.t.medio].some(x => x && clave(x) === clave(b)));
+    grupo(b || 'Otros').envio += e.monto;
+    e.broker = b;
+  });
+  ops.forEach(m => { grupo(m.broker || 'Otros')[m.tipo === 'venta' ? 'ventas' : 'compras'] += num(m.monto) / 1000; });
+  // La misma plata, anotada como inversión y además sumada a otra cuenta propia
+  const dobles = [];
+  envios.forEach(e => {
+    const f = +new Date(e.t.fecha + 'T12:00');
+    const m = getMovimientos().find(m => m.cuenta !== e.t.medio && m.moneda === (e.t.moneda || 'ARS') && (m.tipo === 'ingreso' || m.tipo === 'transferencia')
+      && num(m.monto) > 0 && Math.abs(num(m.monto) - num(e.t.monto)) <= num(e.t.monto) * 0.02 && Math.abs(m.ts - f) < 4 * 864e5);
+    if (m) dobles.push({ monto: e.monto, cuenta: m.cuenta });
+  });
+  return { ...n, ahorro: n.ing - n.gas, envios, ventasIng, grupos: Object.values(grupos).filter(g => g.envio || g.compras || g.ventas), dobles };
+}
+
+function htmlDestino(mes) {
+  const d = destinoDelAhorro(mes);
+  if (!d) return '';
+  const sg = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
+  const lin = (l, v, c) => `<div class="ov-l" style="margin-top:6px"><span>${l}</span><b style="white-space:nowrap${c ? ';color:' + c : ''}">${v}</b></div>`;
+  const nota = (t, mal) => `<div class="gt-per-s" style="margin-top:6px${mal ? ';color:var(--orange);font-weight:600' : ''}">${t}</div>`;
+  const resto = d.ahorro - d.inv;
+  let h = lin(d.ahorro >= 0 ? 'Ahorraste' : 'Gastaste de más', sg(d.ahorro)) + (d.inv > 0 ? lin('Mandaste a invertir', '−' + fmt(d.inv)) : '')
+    + `<div style="border-top:1px solid var(--border);margin-top:8px"></div>`
+    + lin(resto >= 0 ? 'Tendría que haber quedado en tus cuentas' : 'Salió de plata que ya tenías', fmt(resto), resto >= 0 ? 'var(--bonif)' : 'var(--orange)');
+  if (d.ventasIng > 0) h += nota(`Ojo: ${fmt(d.ventasIng)} de lo que entró son ventas o rescates, no ingresos nuevos. Sin eso, ${d.ahorro - d.ventasIng >= 0 ? 'ahorraste' : 'gastaste de más'} ${fmt(d.ahorro - d.ventasIng)}.`, true);
+  d.dobles.forEach(x => h += nota(`${fmt(x.monto)} figura como inversión y también como entrada en ${x.cuenta}: puede estar contada dos veces.`, true));
+  if (d.grupos.length) h += `<div class="gt-per-n" style="margin-top:14px">Contra lo cargado en Inversiones</div>` + d.grupos.map(g => {
+    const usado = g.compras - g.ventas, dif = g.envio - usado, tol = Math.max(5, g.envio * 0.02);
+    const txt = Math.abs(dif) <= tol ? nota('Coincide.')
+      : dif > 0 ? nota(`Hay ${fmt(dif)} que mandaste y no figuran en compras: o falta cargarlas, o esa plata sigue líquida en el broker.`, true)
+      : nota(`Compraste ${fmt(dif)} más de lo que mandaste: salió de plata que ya estaba en el broker, o falta cargar el envío.`, true);
+    return `<div style="margin-top:8px">${lin(`<b>${g.broker}</b>`, '')}${lin('Mandaste', fmt(g.envio))}${lin('Compraste', fmt(g.compras))}${g.ventas ? lin('Vendiste', fmt(g.ventas)) : ''}${txt}</div>`;
+  }).join('');
+  return `<div class="fl-sin" style="background:var(--s2);border-radius:14px;padding:8px 12px 12px;margin-top:8px;font-size:var(--fs-sm)">${h}</div>`;
+}
+const _evAbierto = {};
+function evPlegar(mes) { _evAbierto[mes] = !evEstaAbierto(mes); buildMesAMesChart(); }
+const evEstaAbierto = mes => _evAbierto[mes] !== undefined ? _evAbierto[mes] : mes === getCurMes();
+
 let _evTodos = false;
 function buildMesAMesChart(year) {
   year = year || _mesAMesYear;
@@ -14285,6 +14346,7 @@ function buildMesAMesChart(year) {
         <div class="fl-cat-t"><span class="gt-per-n">${r.label}</span><span class="gt-per-v" style="color:${color(r.neto)}">${sg(r.neto)}</span></div>
         ${barra(r.ing, '#14b8a6')}${barra(r.gas, '#f43f5e')}
         <div class="gt-per-s">${pie(r.neto, r.ing, r.inv)}${r.previsto ? ' · con el ingreso previsto' : ''}</div>
+        ${anioConDatosApp(year) ? `<button type="button" class="ev-ver" aria-expanded="${evEstaAbierto(r.mes)}" onclick="evPlegar('${r.mes}')">A dónde fue ${evEstaAbierto(r.mes) ? '▼' : '▶'}</button>${evEstaAbierto(r.mes) ? htmlDestino(r.mes) : ''}` : ''}
       </div>`;
   // Lo último arriba: es lo que se viene a mirar
   const lista = rows.slice().reverse(), VISTOS = 6;
@@ -16842,7 +16904,7 @@ async function opEjecutar() {
 // PATRIMONIO
 // ══════════════════════════════════════════════════════
 function updatePatrimonio() {
-  const invs  = getInv();
+  const invs  = invVivas(getInv());
   const total = invs.reduce((s, i) => s + (i.ars||0), 0);
 
   // Agrupar dinámicamente por tipo real (no una lista fija) para no perder ningún activo
@@ -16883,10 +16945,8 @@ function updatePatrimonio() {
 
   // Ahorro mensual real por mes (para el gráfico de barras de ahorro, no para patrimonio)
   const ahorros = mesKeys.map(mes => {
-    const plan = getPlan(mes);
-    const pt   = planTotals(plan);
-    const { total: rt } = txTotals(mes);
-    return pt.ing - (rt || pt.gastos) - pt.inv;
+    const n = numerosDelMes(mes);
+    return n ? n.ing - n.gas : 0;
   });
 
   // Patrimonio real reconstruido desde inv_movimientos (compras/ventas reales)
