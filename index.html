@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.4
+  CL-Finanzas v1.9.5
+  Flujo: cada categoría se abre con sus gastos (fecha, detalle y monto), y se suman los ingresos por
+  concepto, previsto y cobrado, también con su detalle.
+  --- v1.9.4 ---
   Cuentas: la evolución de FCI separa lo que rindió cada fondo de lo que se puso o se sacó, y avisa qué
   saldos están sin actualizar. Al actualizar un saldo, "15.710" se lee como quince mil (antes, 15,71).
   --- v1.9.3 ---
@@ -182,7 +185,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.4</title>
+<title>CL · Finanzas v1.9.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1511,6 +1514,16 @@ button[style*="background: var(--green)"]{
 .pr-b i.ex{background:linear-gradient(90deg,#be123c,#fb7185);border-left:2px solid var(--s1)}
 .pr-p{font-size:var(--fs-sm);color:var(--muted)}
 .pr-p b{color:var(--text)}
+.pr-b i.ex{min-width:8px;flex-shrink:0}
+.pr-b i.in{background:linear-gradient(90deg,#0f766e,#2dd4bf)}
+.pr-h{display:block;width:100%;padding:0;background:none;border:none;color:var(--text);font-family:var(--fm);text-align:left;cursor:pointer}
+.pr-f{font-style:normal;font-size:.7em;color:var(--muted);margin-left:8px;vertical-align:1px}
+.pr-d{background:var(--s2);border-radius:12px;padding:2px 12px;margin-top:10px}
+.pr-d button{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:baseline;width:100%;padding:11px 0;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-family:var(--fm);font-size:var(--fs-sm);text-align:left;cursor:pointer}
+.pr-d button:last-child{border-bottom:none}
+.pr-d button>span:first-child,.pr-d small{color:var(--muted)}
+.pr-d small{display:block;font-size:var(--fs-xs)}
+.pr-d button>span{overflow-wrap:anywhere}
 .pr-b i.sp{background:linear-gradient(90deg,#b45309,#f59e0b)}
 .pr:last-child{border-bottom:none}
 .dv-tot .pr-b{height:8px;margin:5px 0 4px}
@@ -1914,6 +1927,9 @@ button[style*="background: var(--green)"]{
 
   <!-- KPIs flujo -->
   <div class="gt-hero" id="flujo-hero"></div>
+
+  <!-- Ingresos y reintegros por concepto -->
+  <div class="card" style="margin-bottom:14px" id="flujo-ingresos"></div>
 
   <!-- Desvío por categoría -->
   <div class="card" style="margin-bottom:14px">
@@ -2949,7 +2965,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.4</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.5</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4793,6 +4809,16 @@ function duplicateTx(recentIdx) {
 // ══════════════════════════════════════════════════════
 // FLUJO
 // ══════════════════════════════════════════════════════
+// Categorías desplegadas en Flujo ("g|Alquiler", "i|Sueldo"): sobreviven al re-render
+const flujoAbiertas = new Set();
+function toggleFlujoCat(btn) {
+  const k = btn.dataset.k, det = btn.nextElementSibling, abrir = det.hidden;
+  det.hidden = !abrir;
+  btn.setAttribute('aria-expanded', abrir);
+  btn.querySelector('.pr-f').textContent = abrir ? '▼' : '▶';
+  if (abrir) flujoAbiertas.add(k); else flujoAbiertas.delete(k);
+}
+
 function renderFlujo() {
   const sel   = document.getElementById('flujo-sel');
   const mes   = sel ? sel.value : getCurMes();
@@ -4915,16 +4941,57 @@ function renderFlujo() {
   // Una sola lista: de lo que más se gastó a lo que menos; lo que no tuvo gastos, al final por lo previsto.
   const lista = filasData.filter(f => f.rv !== 0 || f.pv > 0).map(f => ({ ...f, d: f.rv - f.pv })).sort((a, b) => b.rv - a.rv || b.pv - a.pv);
   const cerrado = mes < getCurMes();
+  // Movimientos del mes por categoría. Mismo criterio que txTotals, así cada lista suma lo que
+  // dice su fila. El índice original se conserva: es el que usa el editor.
+  const segF = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const dmF = f => String(f || '').split('-').reverse().slice(0, 2).join('/');
+  const conceptoIng = tx => String(tx.cat || 'Otros ingresos').trim();
+  const porCat = {};
+  getTxs(mes).forEach((tx, i) => {
+    if (tx.tipo === 'inversion') return;
+    const k = tx.tipo === 'ingreso' ? 'i|' + conceptoIng(tx).toLowerCase() : 'g|' + normalizeCat(tx.cat || 'Otros');
+    (porCat[k] = porCat[k] || []).push({ tx, i });
+  });
+  // Cabecera que se toca + sus movimientos. Sin movimientos no se despliega.
+  const desplegable = (k, cabeza) => {
+    const l = (porCat[k] || []).slice().sort((a, b) => String(b.tx.fecha).localeCompare(String(a.tx.fecha)));
+    if (!l.length) return `<div class="pr">${cabeza('')}</div>`;
+    const ab = flujoAbiertas.has(k);
+    return `<div class="pr"><button type="button" class="pr-h" data-k="${segF(k)}" aria-expanded="${ab}" onclick="toggleFlujoCat(this)">${cabeza(`<i class="pr-f">${ab ? '▼' : '▶'}</i>`)}</button>
+      <div class="pr-d"${ab ? '' : ' hidden'}>${l.map(({ tx, i }) => {
+        const t = tx.pagoTc && getTarjetas().find(x => x.id === tx.pagoTc.tarjetaId);
+        return `<button type="button" onclick="openEditModal('${mes}',${i})"><span>${dmF(tx.fecha)}</span><span>${t ? `Pago ${segF(t.nombre)}<small>resumen que cierra el ${dmF(tx.pagoTc.cierre)}</small>` : `${segF(tx.desc || tx.cat)}${tx.medio ? `<small>${segF(tx.medio)}</small>` : ''}`}</span><b>${gtMontoTxt(tx)}</b></button>`;
+      }).join('')}</div></div>`;
+  };
+
+  // Ingresos: lo previsto en el Presupuesto contra lo cargado, por concepto
+  const boxIng = document.getElementById('flujo-ingresos');
+  if (boxIng) {
+    const con = {};
+    const de = n => con[n.toLowerCase()] || (con[n.toLowerCase()] = { n, p: 0, r: 0 });
+    plan.ing.forEach(x => { if (x.l) de(String(x.l).trim()).p += parseFloat(x.v) || 0; });
+    getTxs(mes).filter(tx => tx.tipo === 'ingreso').forEach(tx => { de(conceptoIng(tx)).r += parseFloat(tx.monto) || 0; });
+    const l = Object.values(con).filter(x => x.p || x.r).sort((a, b) => Math.max(b.r, b.p) - Math.max(a.r, a.p));
+    const cobrado = l.reduce((s, x) => s + x.r, 0), previsto = l.reduce((s, x) => s + x.p, 0);
+    const barra = (r, p) => `<div class="pr-b"><i class="in" style="width:${p > 0 ? Math.min(100, Math.max(0, r) / p * 100).toFixed(1) : r > 0 ? 100 : 0}%"></i></div>`;
+    const falta = (r, p) => { const d = r - p; return !(p > 0) ? 'Sin prever' : Math.abs(d) < 0.5 ? 'Completo' : d > 0 ? '+' + fmt(d) : (mes < getCurMes() ? 'Faltaron ' : Math.round(-d) === 1 ? 'Falta ' : 'Faltan ') + fmt(d); };
+    const cab = (n, r, p, fl, tit) => `<div class="fl-cat-t"><span class="${tit ? 'ct' : 'gt-per-n'}" style="margin:0">${segF(n)}</span><b class="pr-e" style="color:${r >= p - 0.5 ? 'var(--bonif)' : 'var(--muted)'}">${falta(r, p)}${fl}</b></div>
+      ${barra(r, p)}<div class="fl-cat-t pr-p"><span>Cobrado <b>${fmt(r)}</b></span><span>Previsto <b>${fmt(p)}</b></span></div>`;
+    boxIng.style.display = l.length ? '' : 'none';
+    const ab = flujoAbiertas.has('ingresos');
+    boxIng.innerHTML = l.length ? `<button type="button" class="pr-h" data-k="ingresos" aria-expanded="${ab}" onclick="toggleFlujoCat(this)">${cab('Ingresos y reintegros', cobrado, previsto, `<i class="pr-f">${ab ? '▼' : '▶'}</i>`, true)}</button>
+      <div${ab ? '' : ' hidden'} style="margin-top:8px;border-top:1px solid var(--border)">${l.map(x => desplegable('i|' + x.n.toLowerCase(), fl => cab(x.n, x.r, x.p, fl))).join('')}</div>` : '';
+  }
+
   const filaPr = f => {
     const sinPlan = !(f.pv > 0), pasado = !sinPlan && f.d > f.pv * 0.05; // hasta 5% no amerita rojo
     const estado = sinPlan ? 'Sin presupuesto' : Math.abs(f.d) < 0.5 ? 'Justo' : f.d > 0 ? '+' + fmt(f.d)
       : (cerrado ? 'Sobró ' : Math.round(-f.d) === 1 ? 'Queda ' : 'Quedan ') + fmt(f.d);
     const color = sinPlan ? 'var(--orange)' : pasado ? 'var(--red)' : f.d < -0.5 ? 'var(--bonif)' : 'var(--muted)';
-    return `<div class="pr">
-      <div class="fl-cat-t"><span class="gt-per-n">${f.cat}</span><b class="pr-e" style="color:${color}">${estado}</b></div>
+    return desplegable('g|' + f.cat, fl => `
+      <div class="fl-cat-t"><span class="gt-per-n">${f.cat}</span><b class="pr-e" style="color:${color}">${estado}${fl}</b></div>
       ${sinPlan ? '<div class="pr-b"><i class="sp" style="width:100%"></i></div>' : barraPr(f.rv, f.pv)}
-      <div class="fl-cat-t pr-p"><span>Gastado <b>${f.rv < 0 ? '−' : ''}${fmt(f.rv)}</b></span><span>${f.ajuste ? `<span style="color:var(--blue)">⇄ ${f.ajuste > 0 ? '+' : '−'}${fmt(f.ajuste)}</span> · ` : ''}Previsto <b>${fmt(f.pv)}</b></span></div>
-    </div>`;
+      <div class="fl-cat-t pr-p"><span>Gastado <b>${f.rv < 0 ? '−' : ''}${fmt(f.rv)}</b></span><span>${f.ajuste ? `<span style="color:var(--blue)">⇄ ${f.ajuste > 0 ? '+' : '−'}${fmt(f.ajuste)}</span> · ` : ''}Previsto <b>${fmt(f.pv)}</b></span></div>`);
   };
   document.getElementById('flujo-tbody').innerHTML = lista.length ? lista.map(filaPr).join('')
     : '<div style="text-align:center;color:var(--muted);padding:16px">Sin gastos ni presupuesto en este mes.</div>';
