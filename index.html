@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.9.8
+  CL-Finanzas v1.9.9
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.9.8</title>
+<title>CL · Finanzas v1.9.9</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1415,6 +1415,10 @@ button[style*="background: var(--green)"]{
 .ov-pl+.ov-pl{border-top:1px solid var(--border)}
 .ov-pl-d{padding:0 0 8px}
 .ov-pl-d>div:last-child{border-bottom:none!important}
+.ev-f{display:grid;grid-template-columns:1fr 68px;gap:10px;align-items:center;margin:4px 0;font-size:var(--fs-sm)}
+.ev-f b{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-f .gt-cat-b{grid-column:auto}
+#page-overview .ev-f .ev-corte{background-image:linear-gradient(110deg,transparent 0 82%,var(--s1) 82% 84%,transparent 84% 87%,var(--s1) 87% 89%,transparent 89%)}
 .ov-anio{border:1px solid var(--border2);background:none;color:var(--muted);border-radius:20px;padding:5px 12px;font-family:var(--fm);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
 .ov-anio.on{background:#0f5e7d;border-color:#0f5e7d;color:#fff}
 .ov-ley{display:flex;gap:16px;font-size:var(--fs-sm);color:var(--muted)}
@@ -2971,7 +2975,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.8</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.9.9</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4580,6 +4584,31 @@ function txTotals(mes) {
 // Lo invertido en el mes: lo cargado de verdad y, si no hay nada cargado, lo previsto en el plan
 function inversionDelMes(mes, pt) {
   return txInversionesReales(mes) || pt.inv;
+}
+
+// Lo que entró en el mes: lo cobrado de verdad. Si no hay nada cargado, o hay solo una parte chica
+// (un reintegro suelto, sin el sueldo), vale lo previsto en el plan.
+function ingresoDelMes(mes, pt) {
+  const real = getTxs(mes).filter(t => t.tipo === 'ingreso').reduce((s, t) => s + (parseFloat(t.monto) || 0), 0);
+  const previsto = !(real > 0 && real >= pt.ing * 0.5);
+  return { ing: previsto ? pt.ing : real, previsto };
+}
+
+// Los números de un mes, los mismos para "El año" y "Evolución mensual". null = sin datos
+function numerosDelMes(mes) {
+  const [yr, mo] = mes.split('-'), i = parseInt(mo, 10) - 1;
+  const hG = (HIST.gastos[yr] || [])[i], hI = (HIST.ingresos[yr] || [])[i], hayHist = hG != null || hI != null;
+  const hayTxs = getTxs(mes).length > 0, gasReal = txTotals(mes).total;
+  if (!anioConDatosApp(yr)) {
+    // Años anteriores: movimientos cargados y, donde falten, los históricos
+    const ing = ingresoDelMes(mes, { ing: hI || 0 }).ing, gas = hayTxs && gasReal ? gasReal : (hG || 0);
+    return hayTxs || hayHist ? { ing, gas, inv: txInversionesReales(mes), previsto: false } : null;
+  }
+  const hayPlan = !!DB.get('plans', {})[mes];
+  if (!hayPlan && !hayTxs && !hayHist) return null;
+  if (!hayTxs && hayHist) return { ing: hI || 0, gas: hG || 0, inv: 0, previsto: false };
+  const pt = planTotals(getPlan(mes));
+  return { ...ingresoDelMes(mes, pt), gas: hayTxs ? gasReal : pt.gastos, inv: txInversionesReales(mes) };
 }
 
 // Suma de inversiones REALES (tx tipo='inversion') cargadas para un mes puntual
@@ -12492,10 +12521,9 @@ function render503020() {
     realVars  += plan.vars.reduce((s, r)  => s + (realTotals[r.l] || 0), 0);
     realInv   += inversionDelMes(mes, pt); // lo que invertiste; si no cargaste nada, lo previsto
 
-    const txsMes = getTxs(mes) || [];
-    const ingresoRealMes = txsMes.filter(t => t.tipo === 'ingreso').reduce((s, t) => s + (parseFloat(t.monto) || 0), 0);
-    if (ingresoRealMes > 0) { ingresoTotal += ingresoRealMes; huboIngresoReal = true; }
-    else ingresoTotal += pt.ing;
+    const im = ingresoDelMes(mes, pt);
+    ingresoTotal += im.ing;
+    if (!im.previsto) huboIngresoReal = true;
   });
 
   if (ingresoTotal <= 0) { cont.style.display = 'none'; return; }
@@ -12681,47 +12709,13 @@ function updateOverview() {
   // Only include months up to current month
   const closedMonths = allMonths.filter(mes => mes <= curMesKey);
 
-  let totalIng = 0, totalGas = 0, totalInv = 0;
-
-  if (anioConDatosApp(yr)) {
-    const savedPlans = DB.get('plans', {});
-    const savedTxs   = DB.get('txs',   {});
-    closedMonths.forEach(mes => {
-      const hasPlan = !!savedPlans[mes];
-      const hasTxs  = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
-      if (!hasPlan && !hasTxs) return;
-      const plan = getPlan(mes), pt = planTotals(plan);
-      totalIng += pt.ing; totalInv += pt.inv;
-      if (hasTxs) {
-        const { total: txTotal } = txTotals(mes);
-        totalGas += txTotal;
-      } else { totalGas += pt.gastos; }
-    });
-  } else {
-    // Para años anteriores: preferir transacciones reales mes por mes,
-    // y usar HIST solo como fallback en los meses sin datos reales cargados.
-    const savedTxs = DB.get('txs', {});
-    const gArr = HIST.gastos[yr]  || [];
-    const iArr = HIST.ingresos[yr]|| [];
-    closedMonths.forEach((mes, i) => {
-      const hasTxs = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
-      if (hasTxs) {
-        const txs = savedTxs[mes];
-        const gas = txs.filter(t => t.tipo === 'gasto').reduce((s,t) => s + (parseFloat(t.monto)||0), 0);
-        const ing = txs.filter(t => t.tipo === 'ingreso').reduce((s,t) => s + (parseFloat(t.monto)||0), 0);
-        if (gas > 0 || ing > 0) {
-          totalGas += gas; totalIng += ing;
-          return;
-        }
-      }
-      // Fallback a HIST si no hay txs reales para ese mes
-      totalGas += gArr[i] || 0;
-      totalIng += iArr[i] || 0;
-    });
-    totalInv = 0;
-  }
-
-  const neto = totalIng - totalGas - totalInv;
+  let totalIng = 0, totalGas = 0;
+  closedMonths.forEach(mes => {
+    const n = numerosDelMes(mes);
+    if (n) { totalIng += n.ing; totalGas += n.gas; }
+  });
+  // Lo invertido no se resta: es plata que ahorraste, no que gastaste
+  const neto = totalIng - totalGas;
   const nMeses = closedMonths.length;
   const label = nMeses === 1 ? closedMonths[0].replace('-','/') :
     MESES[0] + '–' + MESES[nMeses-1] + ' ' + yr;
@@ -13998,7 +13992,7 @@ async function renderPlataOciosa() {
     </div>
     ${r.rendimientoRealMensual != null ? `
     <div class="alert ${r.rendimientoRealMensual >= 0 ? '' : 'warn'}" style="font-size:var(--fs-sm);margin-top:10px">
-      ${r.rendimientoRealMensual >= 0
+      ${Math.abs(r.rendimientoRealMensual) < 0.5 ? 'A plazo fijo, ese saldo queda casi empatado con la inflación.' : r.rendimientoRealMensual >= 0
         ? `✓ Poniendo ese saldo a plazo fijo, le ganás a la inflación por ${fmt(r.rendimientoRealMensual)} este mes. Dejarlo parado en cuenta es directamente plata perdida.`
         : `⚠ Incluso a plazo fijo, ese saldo pierde ${fmt(Math.abs(r.rendimientoRealMensual))} de poder de compra este mes — la tasa no le gana a la inflación actual. Igual es mejor que tenerlo sin nada.`}
     </div>` : ''}
@@ -14259,94 +14253,59 @@ function setMesAMesYear(yr) {
   buildMesAMesChart(yr);
 }
 
+let _evTodos = false;
 function buildMesAMesChart(year) {
   year = year || _mesAMesYear;
   const el = document.getElementById('mesames-tabla');
   if (!el) return;
 
-  // ── Construir datos del año ──
-  let rows = [];
-
-  if (anioConDatosApp(year)) {
-    const savedPlans  = DB.get('plans', {});
-    const savedTxs    = DB.get('txs',   {});
-    const now         = new Date();
-    const curMonthIdx = now.getFullYear() === +year ? now.getMonth() : 11;
-
-    for (let idx = 0; idx <= curMonthIdx; idx++) {
-      const mes     = year + '-' + String(idx+1).padStart(2,'0');
-      const hasPlan = !!savedPlans[mes];
-      const hasTxs  = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
-      if (!hasPlan && !hasTxs) continue;
-      const plan = getPlan(mes), pt = planTotals(plan);
-      const { total: txTotal } = txTotals(mes);
-      const gas  = hasTxs ? txTotal : pt.gastos;
-      const neto = pt.ing - gas - pt.inv;
-      rows.push({ label: MESES[idx], ing: pt.ing, gas, neto, inv: pt.inv });
-    }
-  } else {
-    const savedTxs = DB.get('txs', {});
-    const gArr = (HIST.gastos[year]   || []);
-    const iArr = (HIST.ingresos[year] || []);
-    const len  = Math.max(gArr.length, iArr.length, 12);
-    for (let i = 0; i < len; i++) {
-      const mes = year + '-' + String(i+1).padStart(2,'0');
-      const hasTxs = Array.isArray(savedTxs[mes]) && savedTxs[mes].length > 0;
-
-      if (hasTxs) {
-        // Usar datos reales de transacciones cargadas (xlsx importado o manual)
-        const txs = savedTxs[mes];
-        const gas = txs.filter(t => t.tipo === 'gasto').reduce((s,t) => s + (parseFloat(t.monto)||0), 0);
-        const ing = txs.filter(t => t.tipo === 'ingreso').reduce((s,t) => s + (parseFloat(t.monto)||0), 0);
-        if (gas > 0 || ing > 0) {
-          rows.push({ label: MESES[i], ing, gas, neto: ing - gas, inv: 0 });
-          continue;
-        }
-      }
-
-      // Fallback a HIST si no hay txs reales para ese mes
-      const g = gArr[i], ii = iArr[i];
-      if (g == null && ii == null) continue;
-      rows.push({ label: MESES[i], ing: ii||0, gas: g||0, neto: (ii||0)-(g||0), inv: 0 });
-    }
-  }
+  const hoyMes = hoyLocal().slice(0, 7);
+  const rows = MESES.map((label, i) => {
+    const mes = year + '-' + String(i + 1).padStart(2, '0'), n = mes <= hoyMes ? numerosDelMes(mes) : null;
+    return n && (n.ing || n.gas) ? { label, mes, ...n, neto: n.ing - n.gas } : null;
+  }).filter(Boolean);
 
   if (!rows.length) { el.innerHTML = '<div style="color:var(--muted);font-size:var(--fs-sm);padding:16px 0;text-align:center">Sin datos para ' + year + '</div>'; return; }
 
   // ── Totales ──
   const totIng  = rows.reduce((s, r) => s + r.ing,  0);
   const totGas  = rows.reduce((s, r) => s + r.gas,  0);
-  const totNeto = rows.reduce((s, r) => s + r.neto, 0);
+  const totNeto = totIng - totGas;
   const totInv  = rows.reduce((s, r) => s + r.inv,  0);
 
-  const maxVal = Math.max(1, ...rows.map(r => Math.max(r.ing, r.gas)));
+  // Un mes excepcional aplastaba a todos los demás: ese se corta y se avisa
+  const tope = r => Math.max(r.ing, r.gas), orden = rows.map(tope).sort((a, b) => a - b), medio = orden[Math.floor(orden.length / 2)];
+  const normales = rows.filter(r => tope(r) <= medio * 2), fuera = rows.filter(r => tope(r) > medio * 2);
+  const maxVal = Math.max(1, ...normales.map(tope)) * (fuera.length ? 1.2 : 1);
   const sg = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
-  const barra = (v, c) => `<div class="gt-cat-b" style="height:7px;margin:3px 0"><i style="width:${(Math.max(v, 0) / maxVal * 100).toFixed(1)}%;background:linear-gradient(90deg,${c})"></i></div>`;
-  const pctA = (n, i) => i > 0 ? Math.round(n / i * 100) + '%' : '—';
-  // Lo último arriba: es lo que se viene a mirar
-  el.innerHTML = `
-    <div class="ov-ley"><span><i style="background:#2dd4bf"></i>Ingresos</span><span><i style="background:#fb7185"></i>Gastos</span></div>
-    ${rows.map((r, i) => {
-      const prev = rows[i - 1], v = prev && prev.gas > 0 ? (r.gas - prev.gas) / prev.gas * 100 : null;
-      return `<div class="fl-cat">
-        <div class="fl-cat-t"><span class="gt-per-n">${r.label}</span><span class="gt-per-v" style="color:${r.neto < 0 ? 'var(--red)' : 'var(--bonif)'}">${sg(r.neto)}</span></div>
-        ${barra(r.ing, '#0f766e,#2dd4bf')}${barra(r.gas, '#be123c,#fb7185')}
-        <div class="fl-cat-t gt-per-s"><span>${fmt(r.ing)} − ${fmt(r.gas)}${v !== null && Math.abs(v) >= 1 ? ` · gastos ${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(0)}%` : ''}</span><span>ahorro ${pctA(r.neto, r.ing)}</span></div>
+  const barra = (v, c) => `<div class="ev-f"><div class="gt-cat-b" style="height:9px"><i class="${v > maxVal ? 'ev-corte' : ''}" style="width:${(Math.min(Math.max(v, 0) / maxVal, 1) * 100).toFixed(1)}%;background-color:${c}"></i></div><b>${sg(v)}</b></div>`;
+  const pie = (neto, ing, inv) => [ing > 0 ? (neto >= 0 ? `Ahorraste el ${Math.round(neto / ing * 100)}%` : 'Gastaste más de lo que entró') : '', inv > 0 ? 'invertiste ' + fmt(inv) : ''].filter(Boolean).join(' · ');
+  const color = v => v < 0 ? 'var(--red)' : 'var(--bonif)';
+  const fila = r => `<div class="fl-cat">
+        <div class="fl-cat-t"><span class="gt-per-n">${r.label}</span><span class="gt-per-v" style="color:${color(r.neto)}">${sg(r.neto)}</span></div>
+        ${barra(r.ing, '#14b8a6')}${barra(r.gas, '#f43f5e')}
+        <div class="gt-per-s">${pie(r.neto, r.ing, r.inv)}${r.previsto ? ' · con el ingreso previsto' : ''}</div>
       </div>`;
-    }).reverse().join('')}
-    <div class="fl-cat-t" style="padding-top:12px"><span class="gt-per-n">Total ${year}</span><span class="gt-per-v" style="color:${totNeto < 0 ? 'var(--red)' : 'var(--bonif)'}">${sg(totNeto)}</span></div>
-    <div class="fl-cat-t gt-per-s"><span>${fmt(totIng)} − ${fmt(totGas)}</span><span>ahorro ${pctA(totNeto, totIng)}</span></div>`;
+  // Lo último arriba: es lo que se viene a mirar
+  const lista = rows.slice().reverse(), VISTOS = 6;
+  el.innerHTML = `
+    <div class="ov-ley" style="flex-wrap:wrap;gap:4px 16px"><span><i style="background:#14b8a6"></i>Entró</span><span><i style="background:#f43f5e"></i>Gastaste</span><span>El número grande es lo que quedó</span></div>
+    ${fuera.length ? `<div class="gt-per-s" style="margin-top:8px">${fuera.map(r => r.label).join(' y ')} ${fuera.length > 1 ? 'tienen montos' : 'tiene un monto'} muy por encima del resto: la barra va cortada.</div>` : ''}
+    ${lista.slice(0, VISTOS).map(fila).join('')}
+    ${lista.length > VISTOS ? `<div id="ev-resto" ${_evTodos ? '' : 'hidden'}>${lista.slice(VISTOS).map(fila).join('')}</div>
+    <button type="button" class="ct-tr-c" style="width:100%;margin-top:10px" onclick="_evTodos=!_evTodos;buildMesAMesChart()">${_evTodos ? 'Ver menos' : `Ver los otros ${lista.length - VISTOS} meses`}</button>` : ''}
+    <div class="fl-cat-t" style="padding-top:14px"><span class="gt-per-n">Total ${year}</span><span class="gt-per-v" style="color:${color(totNeto)}">${sg(totNeto)}</span></div>
+    <div class="gt-per-s">Entró ${fmt(totIng)} · gastaste ${fmt(totGas)}<br>${pie(totNeto, totIng, totInv)}</div>`;
 
   // ── Fetch INDEC en background — solo actualiza el badge ──
   const badge = document.getElementById('inflacion-badge');
   if (badge) badge.textContent = '';
   fetchInflacionINDEC().then(inflMap => {
     if (!inflMap || !badge) return;
-    const mesKeys = rows.map((_, i) => year + '-' + String(i+1).padStart(2,'0'));
-    const inflIdx = buildInflIndex(inflMap, mesKeys);
+    const conDato = rows.filter(r => inflMap[r.mes] != null);
+    const inflIdx = buildInflIndex(inflMap, conDato.map(r => r.mes));
     if (!inflIdx || !inflIdx.length) return;
-    const pct = ((inflIdx[inflIdx.length-1] - 1) * 100).toFixed(1);
-    badge.textContent = `Inflación acum. ${year}: +${pct}%`;
+    badge.textContent = `Inflación ${year} hasta ${conDato[conDato.length - 1].label.toLowerCase()}: ${pctTxt((inflIdx[inflIdx.length - 1] - 1) * 100)}`;
   }).catch(() => {});
 }
 
