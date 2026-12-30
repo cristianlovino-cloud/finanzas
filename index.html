@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.1
+  CL-Finanzas v1.10.2
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.1</title>
+<title>CL · Finanzas v1.10.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1413,6 +1413,7 @@ button[style*="background: var(--green)"]{
 .ov-iv-b{display:flex;align-items:center;gap:11px;padding-top:10px}
 .ov-iv-b .gt-per-s{color:#fff;opacity:.85}
 .ov-pl+.ov-pl{border-top:1px solid var(--border)}
+.ov-pl .gt-per-m .gt-per-s{white-space:normal}
 .ov-pl-d{padding:0 0 8px}
 .ov-pl-d>div:last-child{border-bottom:none!important}
 .ev-f{display:grid;grid-template-columns:1fr 68px;gap:10px;align-items:center;margin:4px 0;font-size:var(--fs-sm)}
@@ -2976,7 +2977,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.1</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.2</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -8047,29 +8048,11 @@ function noEsRepetida(i) {
   renderGastosTarjetas();
 }
 
-function renderGastosTarjetas() {
-  const el = document.getElementById('tarjetas-periodos-list');
-  if (!el) return;
-
-  const tarjetas = getTarjetas();
-  if (tarjetas.length === 0) {
-    el.innerHTML = `<div class="card"><div style="font-size:var(--fs-md);color:var(--muted2);text-align:center;padding:20px 0">
-      Todavía no configuraste ninguna tarjeta. Andá a <b>⚙ Config</b> para agregar una y poder agrupar los gastos por período de resumen.
-    </div></div>`;
-    return;
-  }
-
-  const grupos = agruparGastosPorPeriodo();
-  if (grupos.length === 0) {
-    el.innerHTML = `<div class="card"><div style="font-size:var(--fs-md);color:var(--muted2);text-align:center;padding:20px 0">
-      Todavía no hay gastos cargados. Compartí el link de carga familiar para que Lara y Emma empiecen a registrar.
-    </div></div>`;
-    return;
-  }
-
+// Conciliados / por conciliar (ya arrancó y no se concilió) / a futuro. La usan Tarjetas y el
+// Resumen: si cada pantalla arma su lista, los totales terminan sin coincidir.
+function clasificarGrupos(grupos) {
   const conciliaciones = DB.get('tarjetas_conciliadas', {});
-  const mesActual = getCurMes(); // "YYYY-MM"
-
+  const mesActual = getCurMes();
   // El grupo huérfano (gastos cuyo tarjetaId ya no existe) se muestra siempre, separado de la clasificación normal
   const grupoHuerfano = grupos.find(g => g.esHuerfano);
   const gruposNormales = grupos.filter(g => !g.esHuerfano);
@@ -8107,6 +8090,40 @@ function renderGastosTarjetas() {
     if (esEsteMes) gruposEsteMes.push(grupo);
     else gruposFuturos.push(grupo);
   });
+  return { grupoHuerfano, gruposConciliados, gruposEsteMes, gruposFuturos };
+}
+
+// Consumido, pagado y pendiente de un resumen
+function saldoDeGrupo(gr) {
+  const suma = usd => gr.gastos.filter(g => (g.moneda === 'USD') === usd).reduce((s, g) => s + (parseFloat(g.monto) || 0), 0);
+  const pg = pagosDePeriodo(gr.tarjeta.id, gr.cierre), ars = suma(false), usd = suma(true);
+  return { ars, usd, pagoArs: pg.ars, pagoUsd: pg.usd, faltaArs: ars - pg.ars, faltaUsd: usd - pg.usd };
+}
+
+function renderGastosTarjetas() {
+  const el = document.getElementById('tarjetas-periodos-list');
+  if (!el) return;
+
+  const tarjetas = getTarjetas();
+  if (tarjetas.length === 0) {
+    el.innerHTML = `<div class="card"><div style="font-size:var(--fs-md);color:var(--muted2);text-align:center;padding:20px 0">
+      Todavía no configuraste ninguna tarjeta. Andá a <b>⚙ Config</b> para agregar una y poder agrupar los gastos por período de resumen.
+    </div></div>`;
+    return;
+  }
+
+  const grupos = agruparGastosPorPeriodo();
+  if (grupos.length === 0) {
+    el.innerHTML = `<div class="card"><div style="font-size:var(--fs-md);color:var(--muted2);text-align:center;padding:20px 0">
+      Todavía no hay gastos cargados. Compartí el link de carga familiar para que Lara y Emma empiecen a registrar.
+    </div></div>`;
+    return;
+  }
+
+  const conciliaciones = DB.get('tarjetas_conciliadas', {});
+  const mesActual = getCurMes(); // "YYYY-MM"
+
+  const { grupoHuerfano, gruposConciliados, gruposEsteMes, gruposFuturos } = clasificarGrupos(grupos);
 
   // Totales separados: "Este mes" es lo que efectivamente hay que pagar/conciliar ahora.
   // "A futuro" es lo que vendrá en próximos resúmenes (cuotas en curso, etc.) — informativo, no urgente.
@@ -8139,12 +8156,13 @@ function renderGastosTarjetas() {
     </div>` : '';
 
   const pagadoMes = gruposEsteMes.reduce((s, gr) => s + pagosDePeriodo(gr.tarjeta.id, gr.cierre).ars, 0);
+  const pagadoUsd = gruposEsteMes.reduce((s, gr) => s + pagosDePeriodo(gr.tarjeta.id, gr.cierre).usd, 0);
   const headerHtml = `
     <div class="gt-hero">
       <div class="gt-hero-t">Este mes, por conciliar</div>
       <div class="gt-hero-n">${gtMontoTxt({ monto: totalEsteMesARS })}</div>
       ${totalEsteMesUSD > 0 ? `<div class="gt-hero-usd">+ U$S ${Number(totalEsteMesUSD).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
-      ${pagadoMes > 0 ? `<div class="gt-hero-f">Ya pagaste ${fmt(pagadoMes)}: <b>faltan ${gtMontoTxt({ monto: totalEsteMesARS - pagadoMes })}</b></div>` : ''}
+      ${pagadoMes > 0 || pagadoUsd > 0 ? `<div class="gt-hero-f">Ya pagaste ${[pagadoMes > 0 ? fmt(pagadoMes) : '', pagadoUsd > 0 ? fmtUsd(pagadoUsd) : ''].filter(Boolean).join(' · ')}: <b>faltan ${gtMontoTxt({ monto: totalEsteMesARS - pagadoMes })}${pagadoUsd > 0 ? ' · ' + fmtUsd(totalEsteMesUSD - pagadoUsd) : ''}</b></div>` : ''}
       ${gruposFuturos.length > 0 ? `<div class="gt-hero-f">Ya comprometido a futuro: <b>${fmt(totalFuturoARS)}${totalFuturoUSD > 0 ? ` · U$S ${numUsd(Number(totalFuturoUSD))}` : ''}</b></div>` : ''}
     </div>` + htmlComprasRepetidas() + renderTotalesPorPersona(gruposEsteMes);
 
@@ -10688,17 +10706,8 @@ function resumenPeriodoTarjeta(tarjetaId) {
   const actual = ventanaPeriodos(tarjeta).actual;
   if (!actual || !actual.inicio || !actual.cierre) return null;
 
-  let ars = 0, usd = 0;
-  getGastosTarjetas().forEach(g => {
-    if (g.tarjetaId !== tarjetaId) return;
-    // Las cuotas nuevas resuelven su período por posición; el resto, por su fecha
-    const cierre = g.cuotaV2 ? resolverCierreCuota(tarjeta, g)
-                 : (g.compraId || g.esCuotaEnCurso) ? g.fecha
-                 : (g.fecha >= actual.inicio && g.fecha <= actual.cierre ? actual.cierre : null);
-    if (cierre !== actual.cierre) return;
-    const monto = parseFloat(g.monto) || 0;
-    if (g.moneda === 'USD') usd += monto; else ars += monto;
-  });
+  const gr = agruparGastosPorPeriodo().find(g => !g.esHuerfano && !g.esEsperando && g.tarjeta.id === tarjetaId && g.cierre === actual.cierre);
+  const { ars, usd } = gr ? saldoDeGrupo(gr) : { ars: 0, usd: 0 };
   return { ars, usd, cierre: actual.cierre };
 }
 
@@ -12935,38 +12944,21 @@ function ovPlegable(id, titulo, sub, valor, valorUsd, filas, tab) {
 
 // ── Tarjetas: lo que lleva cada una en el período EN CURSO ──
 function consolaBloqueTarjetas() {
-  const tarjetas = (typeof getTarjetas === 'function') ? getTarjetas() : [];
-  const conciliados = DB.get('tarjetas_conciliadas', {});
+  const tarjetas = getTarjetas();
   if (!tarjetas.length) return '';
-  let totalArs = 0, totalUsd = 0, sinPeriodo = 0;
-  const filas = tarjetas.map(t => {
-    let r = null;
-    try { r = resumenPeriodoTarjeta(t.id); } catch (e) { r = null; }
-    if (!r) {
-      sinPeriodo++;
-      const ps = periodosOrdenados(t).filter(p => p.cierre);
-      const ult = ps.length ? ps[ps.length - 1].cierre : null;
-      const aviso = ult ? 'falta el período nuevo — el último cerró ' + fechaCortaConsola(ult)
-                        : 'sin períodos configurados';
-      return consolaFila(t.nombre, aviso, '⚠', 'var(--yellow)', t.nombre);
-    }
-    // Si hubo pagos anticipados contra este resumen, se muestra lo PENDIENTE (consumos − pagado)
-    const pg = (typeof pagosDePeriodo === 'function') ? pagosDePeriodo(t.id, r.cierre) : { ars: 0, usd: 0, lista: [] };
-    const ars = Math.max(0, r.ars - pg.ars), usd = Math.max(0, r.usd - pg.usd);
-    totalArs += ars; totalUsd += usd;
-    const montos = [];
-    if (ars) montos.push(fmt(ars));
-    if (usd) montos.push(fmtUsd(usd));
-    const cerrado = !!conciliados[t.id + '|' + r.cierre];
-    const pagadoTxt = pg.lista.length
-      ? ' · pagaste ' + [pg.ars ? fmt(pg.ars) : '', pg.usd ? fmtUsd(pg.usd) : ''].filter(Boolean).join(' · ')
-      : '';
-    const sub = 'cierra ' + fechaCortaConsola(r.cierre) + pagadoTxt + (cerrado ? ' · ✓ conciliado' : '');
-    return consolaFila(t.nombre, sub, montos.length ? montos.join(' · ') : '$0',
-                       montos.length ? 'var(--text)' : 'var(--muted2)', t.nombre);
-  }).join('');
-  const sub = sinPeriodo ? `<span style="color:var(--orange)">${sinPeriodo === 1 ? 'a 1 le falta' : 'a ' + sinPeriodo + ' les falta'} el período nuevo</span>` : 'resumen en curso, sin lo ya pagado';
-  return ovPlegable('tarjetas', 'Tarjetas', sub, fmt(totalArs), totalUsd >= 0.005 ? fmtUsd(totalUsd) : '', filas, 'tarjetas');
+  const grupos = clasificarGrupos(agruparGastosPorPeriodo()).gruposEsteMes.filter(g => !g.esEsperando).map(g => ({ g, x: saldoDeGrupo(g) }));
+  grupos.sort((a, b) => b.x.faltaArs - a.x.faltaArs);
+  const hoy = hoyLocal(), tot = k => grupos.reduce((s, { x }) => s + x[k], 0);
+  const montos = (a, u) => [Math.abs(a) >= 0.5 || Math.abs(u) < 0.005 ? fmtSaldo(a, 'ARS') : '', Math.abs(u) >= 0.005 ? fmtUsd(u) : ''].filter(Boolean).join(' · ');
+  let filas = grupos.map(({ g, x }) => consolaFila(g.tarjeta.nombre,
+    (g.cierre >= hoy ? 'cierra ' : 'cerró ') + fechaCortaConsola(g.cierre) + (x.pagoArs || x.pagoUsd ? ' · pagaste ' + montos(x.pagoArs, x.pagoUsd) : ''),
+    montos(x.faltaArs, x.faltaUsd), 'var(--text)', g.tarjeta.nombre)).join('');
+  const sinPeriodo = tarjetas.filter(t => { const a = ventanaPeriodos(t).actual; return !a || !a.inicio || !a.cierre; });
+  filas += sinPeriodo.map(t => consolaFila(t.nombre, 'falta cargar el período nuevo', '⚠', 'var(--yellow)', t.nombre)).join('');
+  const pago = tot('pagoArs'), pagoU = tot('pagoUsd'), usd = tot('faltaUsd');
+  const sub = `Por conciliar${pago || pagoU ? `: consumido ${montos(tot('ars'), pagoU ? tot('usd') : 0)}, pagaste ${montos(pago, pagoU)}` : ''}`
+    + (sinPeriodo.length ? `<br><span style="color:var(--orange)">a ${sinPeriodo.length} le${sinPeriodo.length > 1 ? 's' : ''} falta el período nuevo</span>` : '');
+  return ovPlegable('tarjetas', 'Tarjetas', sub, fmtSaldo(tot('faltaArs'), 'ARS'), Math.abs(usd) >= 0.005 ? fmtUsd(usd) : '', filas, 'tarjetas');
 }
 
 // ── Cuentas: de la que más tiene a la que menos, pesos y dólares por separado; las vacías, en un renglón ──
