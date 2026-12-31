@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.2
+  CL-Finanzas v1.10.3
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.2</title>
+<title>CL · Finanzas v1.10.3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1494,6 +1494,8 @@ button[style*="background: var(--green)"]{
 .cg-monto .csel-trigger{background:rgba(255,255,255,.14) !important;border-color:rgba(255,255,255,.35) !important;color:#fff !important;width:100% !important;margin:0}
 .cg-monto .csel-trigger::after{color:#fff}
 .cg-tarj{display:flex;align-items:center;gap:12px;width:100%;margin-bottom:14px;text-align:left;font-family:var(--fm);color:var(--text);cursor:pointer}
+#cg-tarj{padding:11px 16px;font-size:var(--fs-sm)}
+#cg-tarj[hidden]{display:none}
 #page-cargar .r2{gap:0 10px}
 #page-cargar .field label{text-transform:none;letter-spacing:0;font-size:var(--fs-sm)}
 .cg-rec{display:flex;align-items:center;gap:12px}
@@ -2102,6 +2104,13 @@ button[style*="background: var(--green)"]{
         <button type="button" onclick="setTipo('inversion',this)" class="tipo-btn" data-t="inversion"><i>📈</i>Inversión</button>
       </div>
 
+      <!-- Va antes del monto: es una salida a otra pantalla, no un dato de este gasto -->
+      <button type="button" class="card cg-tarj" id="cg-tarj" onclick="irACargarConsumoTarjeta()">
+        <span style="font-size:1.15rem">🧾</span>
+        <span class="gt-per-m">¿Pagaste con tarjeta? <b style="color:var(--blue)">Cargalo en Tarjetas</b></span>
+        <span style="color:var(--muted);font-size:1.2rem">›</span>
+      </button>
+
       <div class="gt-hero cg-hero">
         <label class="gt-hero-t" for="tx-monto" id="cg-monto-l">¿Cuánto gastaste?</label>
         <div class="cg-monto">
@@ -2112,12 +2121,6 @@ button[style*="background: var(--green)"]{
           </select>
         </div>
       </div>
-
-      <button type="button" class="card cg-tarj" onclick="irACargarConsumoTarjeta()">
-        <span class="gt-av" style="width:40px;height:40px;font-size:1.1rem;background:linear-gradient(135deg,#c2410c,#fb923c)">🧾</span>
-        <span class="gt-per-m"><span class="gt-per-n">¿Pagaste con tarjeta?</span><span class="gt-per-s">Cargá ese consumo en Tarjetas</span></span>
-        <span style="color:var(--muted);font-size:1.3rem">›</span>
-      </button>
 
       <div class="card" style="margin-bottom:14px">
         <div class="field"><label>Fecha</label><input type="date" id="tx-fecha" class="fi"></div>
@@ -2977,7 +2980,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.2</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.3</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -4671,6 +4674,8 @@ function mesDePagoDeCierre(cierre, tarjetaId) {
 let curTipo = 'gasto';
 
 function setTipo(tipo, btn) {
+  const cgTarj = document.getElementById('cg-tarj');
+  if (cgTarj) cgTarj.hidden = tipo !== 'gasto';
   curTipo = tipo;
   document.querySelectorAll('.tipo-btn').forEach(b => b.classList.toggle('on', b === btn));
   document.getElementById('cg-monto-l').textContent = { gasto: '¿Cuánto gastaste?', tc: '¿Cuánto pagaste?', ingreso: '¿Cuánto entró?', inversion: '¿Cuánto invertiste?' }[tipo];
