@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.4
+  CL-Finanzas v1.10.5
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.4</title>
+<title>CL · Finanzas v1.10.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2980,7 +2980,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.4</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.5</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -14775,6 +14775,62 @@ function guardarGruposCategorias() {
 // ══════════════════════════════════════════════════════
 // EVOLUCIÓN DE GASTOS POR CATEGORÍA
 // ══════════════════════════════════════════════════════
+// Gastos del año por categoría y mes. De acá salen los totales Y la lista de "Ver", así siempre
+// muestran lo mismo.
+//  · Flujo (débito, efectivo): en el mes del gasto.
+//  · Tarjetas: en el mes en que se PAGA el resumen al que pertenece cada consumo o cuota. El resumen
+//    lo resuelve agruparGastosPorPeriodo, igual que en Tarjetas: por la fecha de compra, todas las
+//    cuotas de una compra caían juntas en el primer mes.
+//  · Pagos de tarjeta: solo el residual que no esté desglosado en consumos, para no contar dos veces.
+// Los meses que todavía no llegaron van aparte (futMap): no son gasto de hoy.
+function juntarEvolCategorias(yr) {
+  const catMap = {}, futMap = {}, detalle = {}, actual = getCurMes();
+  let totalAnio = 0;
+  const porPago = {};
+  const ubicar = (g, mes) => { if (g.moneda !== 'USD') (porPago[mes] = porPago[mes] || []).push(g); };
+  const vistos = new Set(), hoy = hoyLocal();
+  agruparGastosPorPeriodo().forEach(gr => gr.gastos.forEach(g => {
+    vistos.add(g.id);
+    if (gr.esEsperando) return; // cuotas de períodos que todavía no existen
+    if (gr.esHuerfano) { if (g.fecha) ubicar(g, mesSiguienteDePago(g.fecha.slice(0, 7))); return; }
+    ubicar(g, mesDePagoDeCierre(gr.cierre, gr.tarjeta.id));
+  }));
+  // Consumos viejos, anteriores a los períodos cargados: el mes siguiente a la compra
+  getGastosTarjetas().forEach(g => {
+    if (vistos.has(g.id) || !g.fecha || (g.recurrenteId && g.fecha > hoy)) return;
+    ubicar(g, mesSiguienteDePago(g.fecha.slice(0, 7)));
+  });
+  // Pagos cargados como tipo 'tc' o, en Ene-Mar 2026, como gasto con categoría "TC BSF" o "Tarjetas de Créditos"
+  const esPagoTarjeta = tx => tx.tipo === 'tc' || /^tarjetas?\s+de\s+cr[eé]dito?s?$/i.test((tx.cat || '').trim()) || /^tc\s+\S/i.test((tx.cat || '').trim());
+
+  for (let i = 0; i < 12; i++) {
+    const mes = yr + '-' + String(i + 1).padStart(2, '0'), futuro = mes > actual;
+    const sumar = (cat, monto, item) => {
+      const mapa = futuro ? futMap : catMap;
+      (mapa[cat] = mapa[cat] || new Array(12).fill(0))[i] += monto;
+      if (!futuro) totalAnio += monto;
+      if (item) (detalle[cat] = detalle[cat] || []).push({ ...item, monto, mesPago: mes, futuro });
+    };
+    let pagoTc = 0, desglosado = 0;
+    txsPorMesDeResumen(mes).forEach(tx => {
+      if (tx.tipo === 'ingreso' || tx.tipo === 'inversion') return; // la inversión real no es gasto
+      const monto = parseFloat(tx.monto) || 0;
+      if (esPagoTarjeta(tx)) { pagoTc += monto; return; }
+      if (!monto) return;
+      sumar(normalizeCat(tx.cat || 'Otros'), monto, { fecha: tx.fecha || mes + '-01', desc: tx.desc || tx.medio || '', fuente: 'Flujo', tipo: 'tx', mes, idx: getTxs(mes).indexOf(tx), moneda: tx.moneda });
+    });
+    (porPago[mes] || []).forEach(g => {
+      const cat = normalizeCat((g.tipo || 'Otros').replace(/\s*\(cuota\s*\d+\/\d+\)\s*/i, '').trim());
+      if (!cat) return;
+      const monto = parseFloat(g.monto) || 0;
+      desglosado += monto;
+      sumar(cat, monto, { fecha: g.fecha, desc: (g.servicio || g.nota || g.tipo) + (g.cuotaNum && g.cuotaTotal ? ` · cuota ${g.cuotaNum}/${g.cuotaTotal}` : ''), fuente: g.gastoDe || g.cargadoPor || 'Tarjeta', tipo: 'gt', id: g.id });
+    });
+    if (pagoTc > desglosado) sumar('Tarjetas de crédito', pagoTc - desglosado);
+  }
+  return { catMap, futMap, detalle, totalAnio };
+}
+
 function renderEvolCategorias() {
   const el = document.getElementById('evol-categorias-tabla');
   if (!el) return;
@@ -14782,107 +14838,10 @@ function renderEvolCategorias() {
   const meses = ['01','02','03','04','05','06','07','08','09','10','11','12'];
   const mesLabels = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
-  // Construir mapa: cat → [monto por mes]
-  // Fuente 1: Flujo (gastos directos débito/efectivo) — siempre.
-  // Fuente 2: Pago de tarjeta (tx tipo 'tc') — se muestra como RESIDUAL: el pago total del
-  // mes MENOS lo que ya tengamos desglosado en gastos_tarjetas para ese mismo mes. Así, a
-  // medida que vamos cargando el detalle real de cada tarjeta (por comercio/categoría), el
-  // proxy genérico "Tarjetas de crédito" se va achicando solo — y cuando esté todo cargado,
-  // da $0 y el 100% del gasto queda repartido en sus categorías reales. No es un corte por
-  // fecha: funciona igual sea el mes que sea, y tarjeta por tarjeta a través del tiempo.
-  const catMap = {};
-  let totalAnio = 0;
+  const { catMap, futMap, totalAnio } = juntarEvolCategorias(yr);
 
-  // El pago de una tarjeta sale de la cuenta un mes DESPUÉS del cierre del resumen (ej. BSF
-  // cierra el 23 y se paga ~05 del mes siguiente). Para que el desglose por categoría neteé
-  // bien contra el pago real de Flujo, agrupamos cada gasto de tarjeta por su "mes de pago"
-  // (cierre + 1 mes), no por el mes en que se hizo la compra. mesDePagoDeCierre además
-  // corrige el cierre corrido al 01/02 del mes, que es el resumen del mes anterior.
-  const mesSiguiente = mesSiguienteDePago;
-
-  // Mapa tarjetaId → períodos ordenados, para ubicar el CIERRE real del resumen al que
-  // pertenece cada gasto. Un resumen se paga TODO junto, una sola vez — agrupar por la
-  // fecha individual de cada compra partía en dos meses de pago distintos algo que en la
-  // vida real es un solo pago (ej. un período 22-May→25-Jun tiene compras fechadas en
-  // mayo Y junio, pero se paga entero en julio).
-  const periodosPorTarjeta = {};
-  getTarjetas().forEach(t => {
-    periodosPorTarjeta[t.id] = (t.periodos || [])
-      .filter(p => p.inicio && p.cierre)
-      .slice()
-      .sort((a,b) => a.cierre.localeCompare(b.cierre));
-  });
-  function cierreDelPeriodo(tarjetaId, fecha) {
-    const periodos = periodosPorTarjeta[tarjetaId] || [];
-    const match = periodos.find(p => p.inicio <= fecha && fecha <= p.cierre);
-    return match ? match.cierre : null;
-  }
-
-  // Pre-agrupar todos los gastos de tarjeta por su mes de PAGO (mes siguiente al cierre
-  // del período/resumen al que pertenecen — no el mes de la fecha individual de la compra)
-  const gastosTarjPorMesDePago = {};
-  getGastosTarjetas().forEach(g => {
-    if (!g.fecha || g.moneda === 'USD') return;
-    const cierreReal = cierreDelPeriodo(g.tarjetaId, g.fecha);
-    // Con cierre real usamos la fecha COMPLETA (mesDePagoDeCierre corrige el cierre corrido
-    // al arranque del mes). Sin período configurado no hay cierre que interpretar: cae al
-    // criterio viejo sobre el mes de la compra.
-    const mesDePago = cierreReal
-      ? mesDePagoDeCierre(cierreReal, g.tarjetaId)
-      : mesSiguiente(g.fecha.slice(0,7));
-    if (!gastosTarjPorMesDePago[mesDePago]) gastosTarjPorMesDePago[mesDePago] = [];
-    gastosTarjPorMesDePago[mesDePago].push(g);
-  });
-
-  meses.forEach((m, i) => {
-    const mes = yr + '-' + m;
-
-    const txsMes = txsPorMesDeResumen(mes);
-    let pagoTcDelMes = 0;
-    // Además del tipo 'tc' dedicado, tratamos igual cualquier gasto manual categorizado
-    // como "Tarjetas de Créditos" (o variantes de acentos/mayúsculas) — es la forma en que
-    // veías cargando el pago de tarjeta antes de tener el desglose real por comercio. Si no
-    // lo hacemos así, ese pago se cuenta aparte como categoría propia Y de nuevo desglosado
-    // por comercio — doble conteo del mismo gasto real.
-    // Reconoce tanto la categoría genérica vieja ("Tarjetas de Créditos") como las específicas
-    // por tarjeta ("TC BSF", "TC BBVA", etc.) — en Ene-Mar 2026 estas se cargaron con
-    // tipo:'gasto' en vez de tipo:'tc', así que sin este chequeo por nombre quedaban contadas
-    // como gasto suelto, ENCIMA del detalle real ya desglosado en Gastos Tarjetas ese mismo
-    // mes — doble conteo real, no solo un residual mal calculado.
-    const esCategoriaPagoTarjeta = cat => /^tarjetas?\s+de\s+cr[eé]dito?s?$/i.test((cat||'').trim()) || /^tc\s+\S/i.test((cat||'').trim());
-    txsMes.forEach(tx => {
-      if (tx.tipo === 'ingreso' || tx.tipo === 'inversion') return; // la inversión real no es gasto
-      if (tx.tipo === 'tc' || esCategoriaPagoTarjeta(tx.cat)) { pagoTcDelMes += parseFloat(tx.monto) || 0; return; } // se procesa aparte, como residual
-      const cat = normalizeCat(tx.cat || 'Otros');
-      const monto = parseFloat(tx.monto) || 0;
-      if (!monto) return;
-      if (!catMap[cat]) catMap[cat] = new Array(12).fill(0);
-      catMap[cat][i] += monto;
-      totalAnio += monto;
-    });
-
-    // Gastos de tarjeta cuyo mes de PAGO cae en este mes (cierre del mes anterior)
-    const gastosTarj = gastosTarjPorMesDePago[mes] || [];
-    let desglosadoDelMes = 0;
-    gastosTarj.forEach(g => {
-      const cat = normalizeCat((g.tipo || 'Otros').replace(/\s*\(cuota\s*\d+\/\d+\)\s*/i,'').trim());
-      if (!cat) return;
-      const monto = parseFloat(g.monto) || 0;
-      if (!catMap[cat]) catMap[cat] = new Array(12).fill(0);
-      catMap[cat][i] += monto;
-      totalAnio += monto;
-      desglosadoDelMes += monto;
-    });
-
-    // Residual: lo del pago de tarjeta que todavía no está desglosado, va a la categoría genérica
-    const residual = Math.max(0, pagoTcDelMes - desglosadoDelMes);
-    if (residual > 0) {
-      const catGenerica = 'Tarjetas de crédito';
-      if (!catMap[catGenerica]) catMap[catGenerica] = new Array(12).fill(0);
-      catMap[catGenerica][i] += residual;
-      totalAnio += residual;
-    }
-  });
+  const futuroMes = new Array(12).fill(0);
+  Object.values(futMap).forEach(m => m.forEach((v, i) => { futuroMes[i] += v; }));
 
   if (Object.keys(catMap).length === 0) {
     el.innerHTML = '<div style="color:var(--muted);font-size:var(--fs-sm);text-align:center;padding:20px 0">Sin gastos cargados en ' + yr + '</div>';
@@ -14986,7 +14945,7 @@ function renderEvolCategorias() {
     }
 
     // Tendencia último mes vs anterior
-    const mesesConVal = data.montos.map((v,i)=>({v,i})).filter(x=>x.v>0);
+    const mesesConVal = data.montos.map((v,i)=>({v,i})).filter(x=>x.v>0 && !(esAnioActual && x.i === mesActualIdx)); // el mes en curso está a medias
     let tendencia = '';
     if (mesesConVal.length >= 2) {
       const ult = mesesConVal[mesesConVal.length-1].v;
@@ -15083,9 +15042,10 @@ function renderEvolCategorias() {
     <div style="display:flex;justify-content:space-between;padding:12px 0 2px">
       <span style="font-size:var(--fs-sm);font-weight:700;color:var(--muted2)">Total ${yr}</span>
       <span style="font-size:var(--fs-lg);font-weight:700">${fmt(totalAnio)}</span>
-    </div>`;
+    </div>
+    ${futuroMes.some(v => Math.abs(v) >= 1) ? `<div class="gt-per-s" style="white-space:normal;margin-top:6px">Ya comprometido con tarjeta y todavía sin sumar: ${futuroMes.map((v, i) => Math.abs(v) >= 1 ? mesLabels[i].toLowerCase() + ' ' + (v < 0 ? '−' : '') + fmt(v) : '').filter(Boolean).join(' · ')}.</div>` : ''}`;
 
-  el.innerHTML = html + footer;
+  el.innerHTML = `<div class="gt-per-s" style="white-space:normal;margin-bottom:4px">Lo de tarjeta cuenta en el mes en que se paga el resumen, no en el de la compra: lo que cerró en diciembre y vence en enero, está en enero.</div>` + html + footer;
 
   // ── KPI Gasto/Sueldo general: total gastado (todas las categorías) vs. ingreso de SUELDO puro ──
   // totalSueldo ya se calculó arriba, junto con los benchmarks por grupo — se reusa acá.
@@ -15123,27 +15083,9 @@ function verGastosDeCategoria(catRaw, idCat, forceReload) {
   }
 
   const yr = document.getElementById('evol-cat-year')?.value || new Date().getFullYear().toString();
-  const encontrados = [];
-
-  // Fuente 1: Flujo (todos los meses del año)
-  for (let mes = 1; mes <= 12; mes++) {
-    const mesKey = yr + '-' + String(mes).padStart(2,'0');
-    (getTxs(mesKey) || []).forEach((tx, idx) => {
-      if (tx.tipo === 'ingreso' || tx.tipo === 'inversion') return;
-      const cat = tx.tipo === 'tc' ? ('TC ' + (tx.cat||'').replace(/^TC\s*/i,'')) : normalizeCat(tx.cat || 'Otros');
-      if (cat !== catRaw) return;
-      encontrados.push({ fecha: tx.fecha || mesKey+'-01', desc: tx.desc || tx.medio || '', monto: parseFloat(tx.monto)||0, fuente: 'Flujo', tipo: 'tx', mes: mesKey, idx });
-    });
-  }
-  // Fuente 2: Gastos de tarjeta
-  (getGastosTarjetas() || []).forEach(g => {
-    if (!g.fecha || !g.fecha.startsWith(yr) || g.moneda === 'USD') return;
-    const cat = normalizeCat((g.tipo || 'Otros').replace(/\s*\(cuota\s*\d+\/\d+\)\s*/i,'').trim());
-    if (cat !== catRaw) return;
-    encontrados.push({ fecha: g.fecha, desc: g.servicio || g.nota || g.tipo, monto: parseFloat(g.monto)||0, fuente: g.gastoDe || g.cargadoPor || 'Tarjeta', tipo: 'gt', id: g.id });
-  });
-
-  encontrados.sort((a,b) => b.fecha.localeCompare(a.fecha));
+  // Los mismos que suman en el total, y al final lo ya cargado para los meses que vienen
+  const encontrados = (juntarEvolCategorias(yr).detalle[catRaw] || []).slice()
+    .sort((a, b) => a.futuro - b.futuro || (a.futuro ? a.mesPago.localeCompare(b.mesPago) : b.mesPago.localeCompare(a.mesPago)) || b.fecha.localeCompare(a.fecha));
 
   if (encontrados.length === 0) {
     gastosDiv.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--muted);padding:6px 0">Sin gastos individuales encontrados (puede ser residual sin desglosar todavía).</div>';
@@ -15164,14 +15106,17 @@ function renderListaGastosCategoria(idCat, limite) {
   const { encontrados, catRaw } = cache;
   const gastosDiv = document.getElementById(idCat + '-gastos');
   if (!gastosDiv) return;
+  let mesAnt = '';
   gastosDiv.innerHTML = encontrados.slice(0, limite).map(e => {
+    const titulo = e.mesPago !== mesAnt ? `<div class="gt-per-n" style="padding:8px 0 2px;font-size:var(--fs-sm)">${mesLabel(e.mesPago)}${e.futuro ? ' <span class="gt-per-s">todavía no suma</span>' : ''}</div>` : '';
+    mesAnt = e.mesPago;
     const accionesHtml = e.tipo === 'tx'
       ? `<button onclick="openEditModal('${e.mes}',${e.idx})" style="background:none;border:none;color:var(--blue);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✎</button>`
       : `<button onclick="editarGastoDesdeCategoria('${e.id}','${idCat}','${catRaw.replace(/'/g,"\\'")}')" style="background:none;border:none;color:var(--blue);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✎</button>
          <button onclick="borrarGastoDesdeCategoria('${e.id}','${idCat}','${catRaw.replace(/'/g,"\\'")}')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✕</button>`;
-    return `
+    return titulo + `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:var(--fs-xs)">
-      <span style="color:var(--muted2)">${e.fecha} · ${e.desc} <span style="color:var(--muted)">(${e.fuente})</span></span>
+      <span style="color:var(--muted2)">${e.fecha.split('-').reverse().join('/')} · ${e.desc} <span style="color:var(--muted)">(${e.fuente})</span></span>
       <div style="display:flex;align-items:center;gap:4px;white-space:nowrap">
         <span style="font-weight:600;color:${gtMontoColor(e,'inherit')}">${gtMontoTxt(e)}</span>
         ${accionesHtml}
