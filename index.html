@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.3
+  CL-Finanzas v1.10.4
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.3</title>
+<title>CL · Finanzas v1.10.4</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1806,7 +1806,7 @@ button[style*="background: var(--green)"]{
 
   <!-- Calculadora de plata ociosa -->
   <div class="card" style="margin-bottom:16px">
-    <div class="ct">💸 ¿Tu plata está rindiendo?</div>
+    <div class="ct" id="ov-ociosa-t">💸 ¿Tu plata está rindiendo?</div>
     <div id="ov-ociosa-detalle"></div>
   </div>
 
@@ -2980,7 +2980,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.3</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.4</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -12365,6 +12365,19 @@ function mesAnteriorDe(mes) {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
+// Lo que hicieron en un mes los FCI en pesos, juntos. Solo entra al porcentaje el fondo con saldo actualizado
+function fciDelMes(mes) {
+  const t = { rinde: 0, base: 0, flujo: 0, conDato: false, faltan: [] };
+  getCuentas().filter(c => c.tipo === 'fci' && c.moneda !== 'USD').forEach(c => {
+    const x = mesesDeFci(c, mes)[mes];
+    if (!x) return;
+    t.flujo += x.flujo;
+    if (x.conDato) { t.conDato = true; t.rinde += x.rinde; t.base += x.base; }
+    else if (x.base >= 1) t.faltan.push(c.nombre);
+  });
+  return t;
+}
+
 function renderEvolucionFci() {
   const cont = document.getElementById('evol-fci-body');
   if (!cont) return;
@@ -13977,9 +13990,54 @@ async function calcularPlataOciosa() {
   };
 }
 
+// Con plata en FCI, lo que importa es cuánto rindieron esos fondos contra la inflación.
+// El plazo fijo queda solo para quien no tiene FCI.
+async function htmlPlataEnFci() {
+  const cuentas = getCuentas(), num = c => parseFloat(c.saldo) || 0;
+  const suma = (f, usd) => cuentas.filter(c => (c.moneda === 'USD') === usd && f(c)).reduce((s, c) => s + num(c), 0);
+  const fci = suma(c => c.tipo === 'fci', false), fciUsd = suma(c => c.tipo === 'fci', true);
+  if (fci < 1) return '';
+  const quieta = Math.max(0, suma(c => c.tipo === 'banco' || c.tipo === 'billetera', false));
+  const infl = await fetchInflacionINDEC().catch(() => null);
+  // Último mes terminado con saldos actualizados; si no hay, el mes en curso
+  const actual = getCurMes(), cand = [mesAnteriorDe(actual)];
+  cand.push(mesAnteriorDe(cand[0]), actual);
+  let mes = null, f = null;
+  for (const m of cand) { const x = fciDelMes(m); if (x.conDato && x.base > 1) { mes = m; f = x; break; } }
+  const por = (v, d = 1) => (v < 0 ? '−' : '') + Math.abs(v * 100).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
+  const nom = m => ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+m.slice(5) - 1];
+  const pct = Math.min(quieta >= 1 ? 99 : 100, Math.round(fci / (quieta + fci) * 100));
+  const fila = (l, v, c) => `<div class="ov-l" style="margin-top:8px"><span>${l}</span><b style="white-space:nowrap${c ? ';color:' + c : ''}">${v}</b></div>`;
+  let h = `<div class="fl-cat-t"><span class="gt-per-s" style="white-space:normal">En tus FCI en pesos</span><span class="gt-per-v">${fmt(fci)}</span></div>
+    <div class="gt-cat-b" style="height:9px;margin:8px 0 6px"><i style="width:${pct}%;background:#14b8a6"></i></div>
+    <div class="gt-per-s" style="white-space:normal">El ${pct}% de tus pesos en cuentas está en fondos${fciUsd > 0 ? `. Aparte, ${fmtUsd(fciUsd).replace(' ', '&nbsp;')} en FCI en dólares` : ''}.</div>`;
+  const r = f ? f.rinde / f.base : null;
+  if (f) {
+    const mi = infl ? (infl[mes] != null ? mes : Object.keys(infl).sort().pop()) : null, i = mi ? infl[mi] : null;
+    h += fila(`Rindieron en ${nom(mes)}${mes === actual ? ', hasta hoy' : ''}`, `${f.rinde < 0 ? '−' : '+'}${fmt(f.rinde)} (${por(r)})`, r < 0 ? 'var(--red)' : 'var(--bonif)');
+    if (i != null) {
+      h += fila(`Inflación de ${nom(mi)}${mi !== mes ? ', la última publicada' : ''}`, por(i));
+      if (mes !== actual) {
+        const d = r - i;
+        h += `<div class="gt-per-n" style="margin-top:12px;color:${Math.abs(d) < 0.001 ? 'var(--text)' : d > 0 ? 'var(--bonif)' : 'var(--orange)'}">${Math.abs(d) < 0.001 ? 'Empataron con' : d > 0 ? 'Le ganaron a' : 'Quedaron por debajo de'} ${mi === mes ? 'la inflación' : 'la última inflación publicada'}</div>`;
+      }
+    }
+    if (f.faltan.length) h += `<div class="gt-per-s" style="white-space:normal;margin-top:6px">Sin contar ${f.faltan.join(', ')}: ${f.faltan.length > 1 ? 'no tienen' : 'no tiene'} el saldo actualizado en ${nom(mes)}.</div>`;
+  } else {
+    h += `<div class="gt-per-s" style="white-space:normal;margin-top:10px;color:var(--orange)">Actualizá el saldo de tus fondos en Cuentas para ver cuánto rinden.</div>`;
+  }
+  const gana = r > 0 && mes !== actual ? quieta * r : 0;
+  h += `<div style="border-top:1px solid var(--border);margin-top:12px"></div>` + fila('Sin rendir, en banco y billetera', fmt(quieta));
+  if (gana >= 5) h += `<div class="gt-per-s" style="white-space:normal;margin-top:4px">Al ritmo de ${nom(mes)}, en tus fondos sumaría unos ${fmt(gana)} por mes.</div>`;
+  return h;
+}
+
 async function renderPlataOciosa() {
   const el = document.getElementById('ov-ociosa-detalle');
   if (!el) return;
+  const enFci = await htmlPlataEnFci().catch(e => { console.warn('plata en FCI:', e); return ''; });
+  document.getElementById('ov-ociosa-t').textContent = enFci ? '💸 ¿Le ganan tus FCI a la inflación?' : '💸 ¿Tu plata está rindiendo?';
+  if (enFci) { el.innerHTML = enFci; return; }
   el.innerHTML = '<div style="color:var(--muted);font-size:var(--fs-sm)">⟳ Calculando...</div>';
 
   const r = await calcularPlataOciosa();
@@ -14300,9 +14358,15 @@ function htmlDestino(mes) {
   const lin = (l, v, c) => `<div class="ov-l" style="margin-top:6px"><span>${l}</span><b style="white-space:nowrap${c ? ';color:' + c : ''}">${v}</b></div>`;
   const nota = (t, mal) => `<div class="gt-per-s" style="margin-top:6px${mal ? ';color:var(--orange);font-weight:600' : ''}">${t}</div>`;
   const resto = d.ahorro - d.inv;
-  let h = lin(d.ahorro >= 0 ? 'Ahorraste' : 'Gastaste de más', sg(d.ahorro)) + (d.inv > 0 ? lin('Mandaste a invertir', '−' + fmt(d.inv)) : '')
+  const enCurso = mes === getCurMes();
+  let h = lin(d.ahorro >= 0 ? (enCurso ? 'Te queda hasta hoy' : 'Ahorraste') : 'Gastaste de más', sg(d.ahorro)) + (d.inv > 0 ? lin('Mandaste a invertir', '−' + fmt(d.inv)) : '')
     + `<div style="border-top:1px solid var(--border);margin-top:8px"></div>`
-    + lin(resto >= 0 ? 'Tendría que haber quedado en tus cuentas' : 'Salió de plata que ya tenías', fmt(resto), resto >= 0 ? 'var(--bonif)' : 'var(--orange)');
+    + lin(resto >= 0 ? (enCurso ? 'Tendría que estar en tus cuentas y FCI' : 'Tendría que haber quedado en tus cuentas y FCI') : 'Salió de plata que ya tenías', fmt(resto), resto >= 0 ? 'var(--bonif)' : 'var(--orange)');
+  const primerMov = Math.min(...getMovimientos().map(m => m.ts || Infinity));
+  if (isFinite(primerMov) && new Date(primerMov) < new Date(+mes.slice(0, 4), +mes.slice(5), 1)) {
+    const flujo = fciDelMes(mes).flujo, desdeFci = d.envios.some(e => getCuentas().some(c => c.nombre === e.t.medio && c.tipo === 'fci'));
+    if (Math.abs(flujo) >= 1) h += nota(`${flujo > 0 ? 'A tus FCI en pesos pusiste' : 'De tus FCI en pesos sacaste'} ${fmt(flujo)} netos${flujo < 0 && desdeFci ? ', contando lo que mandaste a invertir' : ''}.`);
+  }
   if (d.ventasIng > 0) h += nota(`Ojo: ${fmt(d.ventasIng)} de lo que entró son ventas o rescates, no ingresos nuevos. Sin eso, ${d.ahorro - d.ventasIng >= 0 ? 'ahorraste' : 'gastaste de más'} ${fmt(d.ahorro - d.ventasIng)}.`, true);
   d.dobles.forEach(x => h += nota(`${fmt(x.monto)} figura como inversión y también como entrada en ${x.cuenta}: puede estar contada dos veces.`, true));
   if (d.grupos.length) h += `<div class="gt-per-n" style="margin-top:14px">Contra lo cargado en Inversiones</div>` + d.grupos.map(g => {
@@ -14344,12 +14408,12 @@ function buildMesAMesChart(year) {
   const maxVal = Math.max(1, ...normales.map(tope)) * (fuera.length ? 1.2 : 1);
   const sg = v => (Math.round(v) < 0 ? '−' : '') + fmt(v);
   const barra = (v, c) => `<div class="ev-f"><div class="gt-cat-b" style="height:9px"><i class="${v > maxVal ? 'ev-corte' : ''}" style="width:${(Math.min(Math.max(v, 0) / maxVal, 1) * 100).toFixed(1)}%;background-color:${c}"></i></div><b>${sg(v)}</b></div>`;
-  const pie = (neto, ing, inv) => [ing > 0 ? (neto >= 0 ? `Ahorraste el ${Math.round(neto / ing * 100)}%` : 'Gastaste más de lo que entró') : '', inv > 0 ? 'invertiste ' + fmt(inv) : ''].filter(Boolean).join(' · ');
+  const pie = (neto, ing, inv, enCurso) => [ing > 0 ? (neto >= 0 ? `${enCurso ? 'Por ahora te queda' : 'Ahorraste'} el ${Math.round(neto / ing * 100)}%` : 'Gastaste más de lo que entró') : '', inv > 0 ? 'invertiste ' + fmt(inv) : ''].filter(Boolean).join(' · ');
   const color = v => v < 0 ? 'var(--red)' : 'var(--bonif)';
   const fila = r => `<div class="fl-cat">
         <div class="fl-cat-t"><span class="gt-per-n">${r.label}</span><span class="gt-per-v" style="color:${color(r.neto)}">${sg(r.neto)}</span></div>
         ${barra(r.ing, '#14b8a6')}${barra(r.gas, '#f43f5e')}
-        <div class="gt-per-s">${pie(r.neto, r.ing, r.inv)}${r.previsto ? ' · con el ingreso previsto' : ''}</div>
+        <div class="gt-per-s">${pie(r.neto, r.ing, r.inv, r.mes === getCurMes())}${r.previsto ? ' · con el ingreso previsto' : ''}</div>
         ${anioConDatosApp(year) ? `<button type="button" class="ev-ver" aria-expanded="${evEstaAbierto(r.mes)}" onclick="evPlegar('${r.mes}')">A dónde fue ${evEstaAbierto(r.mes) ? '▼' : '▶'}</button>${evEstaAbierto(r.mes) ? htmlDestino(r.mes) : ''}` : ''}
       </div>`;
   // Lo último arriba: es lo que se viene a mirar
@@ -14361,7 +14425,7 @@ function buildMesAMesChart(year) {
     ${lista.length > VISTOS ? `<div id="ev-resto" ${_evTodos ? '' : 'hidden'}>${lista.slice(VISTOS).map(fila).join('')}</div>
     <button type="button" class="ct-tr-c" style="width:100%;margin-top:10px" onclick="_evTodos=!_evTodos;buildMesAMesChart()">${_evTodos ? 'Ver menos' : `Ver los otros ${lista.length - VISTOS} meses`}</button>` : ''}
     <div class="fl-cat-t" style="padding-top:14px"><span class="gt-per-n">Total ${year}</span><span class="gt-per-v" style="color:${color(totNeto)}">${sg(totNeto)}</span></div>
-    <div class="gt-per-s">Entró ${fmt(totIng)} · gastaste ${fmt(totGas)}<br>${pie(totNeto, totIng, totInv)}</div>`;
+    <div class="gt-per-s">Entró ${fmt(totIng)} · gastaste ${fmt(totGas)}<br>${pie(totNeto, totIng, totInv, rows.length === 1 && rows[0].mes === getCurMes())}</div>`;
 
   // ── Fetch INDEC en background — solo actualiza el badge ──
   const badge = document.getElementById('inflacion-badge');
