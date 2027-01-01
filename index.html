@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- 
-  CL-Finanzas v1.10.5
+  CL-Finanzas v1.10.6
   Conciliar: el comercio manda sobre el importe al emparejar; en el resumen en curso, lo que el banco
   todavía no cobró va aparte; si el banco trae el comercio pero ya coincide con otro gasto, dice con cuál;
   avisa si hay renglones del Excel que no pudo leer.
@@ -189,7 +189,7 @@
 })();
 </script>
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>CL · Finanzas v1.10.5</title>
+<title>CL · Finanzas v1.10.6</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Quicksand:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Nunito+Sans:wght@400;600;700&family=Bebas+Neue&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -2980,7 +2980,7 @@ button[style*="background: var(--green)"]{
     <div class="card">
       <div class="ct">ℹ️ Acerca de</div>
       <p style="font-size:var(--fs-sm);color:var(--muted2);line-height:1.7">
-        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.5</span><br>
+        Dashboard financiero personal — CL Finanzas <span style="color:var(--muted);font-size:.7em">v1.10.6</span><br>
         Datos sincronizados en la nube con Firebase.<br>
         Form de gastos: <a href="https://forms.gle/cgxE8FDbhaZPkwjn9" target="_blank" style="color:var(--green)">forms.gle/cgxE8FDbhaZPkwjn9</a>
       </p>
@@ -14787,13 +14787,15 @@ function juntarEvolCategorias(yr) {
   const catMap = {}, futMap = {}, detalle = {}, actual = getCurMes();
   let totalAnio = 0;
   const porPago = {};
-  const ubicar = (g, mes) => { if (g.moneda !== 'USD') (porPago[mes] = porPago[mes] || []).push(g); };
+  const dm = f => f.split('-').reverse().slice(0, 2).join('/');
+  const ubicar = (g, mes, origen) => { if (g.moneda !== 'USD') (porPago[mes] = porPago[mes] || []).push({ g, origen }); };
   const vistos = new Set(), hoy = hoyLocal();
   agruparGastosPorPeriodo().forEach(gr => gr.gastos.forEach(g => {
     vistos.add(g.id);
     if (gr.esEsperando) return; // cuotas de períodos que todavía no existen
     if (gr.esHuerfano) { if (g.fecha) ubicar(g, mesSiguienteDePago(g.fecha.slice(0, 7))); return; }
-    ubicar(g, mesDePagoDeCierre(gr.cierre, gr.tarjeta.id));
+    const p = (gr.tarjeta.periodos || []).find(p => p.cierre === gr.cierre && p.inicio);
+    ubicar(g, mesDePagoDeCierre(gr.cierre, gr.tarjeta.id), `${gr.tarjeta.nombre} · resumen ${p ? 'del ' + dm(p.inicio) + ' al ' : 'que cierra el '}${dm(gr.cierre)}`);
   }));
   // Consumos viejos, anteriores a los períodos cargados: el mes siguiente a la compra
   getGastosTarjetas().forEach(g => {
@@ -14817,14 +14819,14 @@ function juntarEvolCategorias(yr) {
       const monto = parseFloat(tx.monto) || 0;
       if (esPagoTarjeta(tx)) { pagoTc += monto; return; }
       if (!monto) return;
-      sumar(normalizeCat(tx.cat || 'Otros'), monto, { fecha: tx.fecha || mes + '-01', desc: tx.desc || tx.medio || '', fuente: 'Flujo', tipo: 'tx', mes, idx: getTxs(mes).indexOf(tx), moneda: tx.moneda });
+      sumar(normalizeCat(tx.cat || 'Otros'), monto, { fecha: tx.fecha || mes + '-01', desc: tx.desc || tx.medio || '', fuente: tx.medio || 'Flujo', origen: '', tipo: 'tx', mes, idx: getTxs(mes).indexOf(tx), moneda: tx.moneda });
     });
-    (porPago[mes] || []).forEach(g => {
+    (porPago[mes] || []).forEach(({ g, origen }) => {
       const cat = normalizeCat((g.tipo || 'Otros').replace(/\s*\(cuota\s*\d+\/\d+\)\s*/i, '').trim());
       if (!cat) return;
       const monto = parseFloat(g.monto) || 0;
       desglosado += monto;
-      sumar(cat, monto, { fecha: g.fecha, desc: (g.servicio || g.nota || g.tipo) + (g.cuotaNum && g.cuotaTotal ? ` · cuota ${g.cuotaNum}/${g.cuotaTotal}` : ''), fuente: g.gastoDe || g.cargadoPor || 'Tarjeta', tipo: 'gt', id: g.id });
+      sumar(cat, monto, { fecha: g.fecha, desc: (g.servicio || g.nota || g.tipo) + (g.cuotaNum && g.cuotaTotal ? ` · cuota ${g.cuotaNum}/${g.cuotaTotal}` : ''), fuente: g.gastoDe || g.cargadoPor || 'Tarjeta', origen: origen || 'Tarjeta, sin período cargado', tipo: 'gt', id: g.id });
     });
     if (pagoTc > desglosado) sumar('Tarjetas de crédito', pagoTc - desglosado);
   }
@@ -15085,7 +15087,7 @@ function verGastosDeCategoria(catRaw, idCat, forceReload) {
   const yr = document.getElementById('evol-cat-year')?.value || new Date().getFullYear().toString();
   // Los mismos que suman en el total, y al final lo ya cargado para los meses que vienen
   const encontrados = (juntarEvolCategorias(yr).detalle[catRaw] || []).slice()
-    .sort((a, b) => a.futuro - b.futuro || (a.futuro ? a.mesPago.localeCompare(b.mesPago) : b.mesPago.localeCompare(a.mesPago)) || b.fecha.localeCompare(a.fecha));
+    .sort((a, b) => a.futuro - b.futuro || (a.futuro ? a.mesPago.localeCompare(b.mesPago) : b.mesPago.localeCompare(a.mesPago)) || a.origen.localeCompare(b.origen) || b.fecha.localeCompare(a.fecha));
 
   if (encontrados.length === 0) {
     gastosDiv.innerHTML = '<div style="font-size:var(--fs-xs);color:var(--muted);padding:6px 0">Sin gastos individuales encontrados (puede ser residual sin desglosar todavía).</div>';
@@ -15106,15 +15108,16 @@ function renderListaGastosCategoria(idCat, limite) {
   const { encontrados, catRaw } = cache;
   const gastosDiv = document.getElementById(idCat + '-gastos');
   if (!gastosDiv) return;
-  let mesAnt = '';
+  let mesAnt = '', origenAnt = null;
   gastosDiv.innerHTML = encontrados.slice(0, limite).map(e => {
     const titulo = e.mesPago !== mesAnt ? `<div class="gt-per-n" style="padding:8px 0 2px;font-size:var(--fs-sm)">${mesLabel(e.mesPago)}${e.futuro ? ' <span class="gt-per-s">todavía no suma</span>' : ''}</div>` : '';
-    mesAnt = e.mesPago;
+    const sub = titulo || e.origen !== origenAnt ? `<div class="gt-per-s" style="white-space:normal;padding:6px 0 2px;font-weight:700">${e.origen ? '💳 ' + e.origen : '💸 Débito y efectivo: en el mes del gasto'}</div>` : '';
+    mesAnt = e.mesPago; origenAnt = e.origen;
     const accionesHtml = e.tipo === 'tx'
       ? `<button onclick="openEditModal('${e.mes}',${e.idx})" style="background:none;border:none;color:var(--blue);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✎</button>`
       : `<button onclick="editarGastoDesdeCategoria('${e.id}','${idCat}','${catRaw.replace(/'/g,"\\'")}')" style="background:none;border:none;color:var(--blue);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✎</button>
          <button onclick="borrarGastoDesdeCategoria('${e.id}','${idCat}','${catRaw.replace(/'/g,"\\'")}')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px">✕</button>`;
-    return titulo + `
+    return titulo + sub + `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:var(--fs-xs)">
       <span style="color:var(--muted2)">${e.fecha.split('-').reverse().join('/')} · ${e.desc} <span style="color:var(--muted)">(${e.fuente})</span></span>
       <div style="display:flex;align-items:center;gap:4px;white-space:nowrap">
